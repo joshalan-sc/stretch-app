@@ -30,7 +30,7 @@ const extras = [
   ['upwardSalute', 'Upward salute', 'standing', 'Stand tall and sweep your arms out and up, palms facing inward. Keep your shoulders relaxed.', ['Shoulders', 'Chest'], 'Yoga pose'],
   ['frontPlank', 'Forearm plank', 'floor', 'Set your elbows under your shoulders. Keep a straight line from head to heels and breathe steadily.', ['Strength'], 'Strength'],
   ['kneelingPlank', 'Knee plank', 'floor', 'Rest on your forearms and knees. Lift your hips until your shoulders, hips, and knees line up.', ['Strength'], 'Strength'],
-  ['sidePlank', 'Knee side plank', 'floor', 'Start on one side with bent knees and your elbow under your shoulder. Lift your hips, then use a separate hold for the other side.', ['Strength'], 'Strength'],
+  ['sidePlank', 'Knee side plank', 'floor', 'Lie on the indicated side with bent knees and your elbow under your shoulder. Lift your hips.', ['Strength'], 'Strength', true],
   ['bridgeHold', 'Glute bridge hold', 'floor', 'Lie on your back with knees bent and feet flat. Lift your hips and keep your ribs relaxed as you breathe.', ['Strength', 'Hips'], 'Strength'],
 ];
 
@@ -39,8 +39,8 @@ export const stretches = [
     const [name, position, cue, paired] = moves[pose];
     return { pose, name, position, cue, side: paired ? 'Left' : '', tags, type: 'Stretch' };
   }),
-  ...extras.map(([pose, name, position, cue, tags, type]) => ({
-    pose, name, position, cue, tags, type,
+  ...extras.map(([pose, name, position, cue, tags, type, paired]) => ({
+    pose, name, position, cue, tags, type, side: paired ? 'Left' : '',
   })),
 ];
 

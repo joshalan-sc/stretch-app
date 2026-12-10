@@ -1,10 +1,11 @@
-import { routines } from './routines.js';
+import { routines, holdSteps, sideCue } from './routines.js';
 import { createTimer } from './timer.js';
 import { drawPose } from './poses.js';
 import { areas, stretchesFor } from './library.js';
+import { initFitness } from './fitness.js';
 
 const byId = id => document.getElementById(id);
-const screens = ['home', 'library', 'preview', 'session', 'finished'];
+const screens = ['home', 'library', 'preview', 'session', 'finished', 'fitness'];
 const schemeColors = {
   navy: ['#f2f5fb', '#101b30'],
   plum: ['#f8f2f8', '#24162b'],
@@ -17,10 +18,14 @@ let selected;
 let session;
 let holdTimer;
 let holdRunning = false;
+let lastHoldSecond;
+let lastHoldIndex;
+let librarySteps;
 let wakeLock;
 let wakeRequest = false;
 let audio;
 let inspectedStretch;
+let fitness;
 
 function readSetting(key) {
   try { return localStorage.getItem('stretch-' + key); } catch { return null; }
@@ -41,7 +46,8 @@ function paintTheme() {
   document.querySelector('meta[name="theme-color"]').content = schemeColors[scheme][Number(dark)];
   byId('theme').setAttribute('aria-pressed', dark);
   if (session?.shown >= 0) paintPose(session.routine.steps[session.shown]);
-  if (byId('stretch-card').open) paintPose(inspectedStretch, byId('stretch-figure'));
+  if (byId('stretch-card').open) paintLibrarySide(librarySteps?.[lastHoldIndex]?.side);
+  fitness?.redrawCharts();
 }
 
 function paintSound() {
@@ -57,19 +63,20 @@ function unlockAudio() {
   } catch { /* Audio availability varies by device. */ }
 }
 
-function playChime() {
+function playChime(completion = false) {
   if (!chime || audio?.state !== 'running') return;
   const tone = audio.createOscillator();
   const volume = audio.createGain();
   const now = audio.currentTime;
+  const duration = completion ? .36 : .18;
   tone.type = 'sine';
   tone.frequency.value = 660;
   volume.gain.setValueAtTime(0.001, now);
   volume.gain.exponentialRampToValueAtTime(0.13, now + 0.025);
-  volume.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+  volume.gain.exponentialRampToValueAtTime(0.001, now + duration - .01);
   tone.connect(volume).connect(audio.destination);
   tone.start(now);
-  tone.stop(now + 0.36);
+  tone.stop(now + duration);
 }
 
 function releaseWakeLock() {
@@ -96,6 +103,7 @@ async function keepAwake() {
 }
 
 function show(screen, focusId) {
+  if (screen === 'home') fitness?.renderToday();
   for (const id of screens) byId(id).hidden = id !== screen;
   byId(focusId).focus({ preventScroll: true });
   window.scrollTo(0, 0);
@@ -149,20 +157,29 @@ function renderLibrary() {
 
 function openStretchCard(hold, detail, fromLibrary) {
   inspectedStretch = hold;
+  librarySteps = undefined;
   byId('stretch-title').textContent = hold.name;
-  byId('stretch-duration').textContent = hold.side ? detail + ' · Left side shown' : detail;
+  byId('stretch-duration').textContent = !fromLibrary && hold.side ? detail + ' · Left side shown' : detail;
   byId('close-stretch').textContent = fromLibrary ? 'Back to library' : 'Back to routine';
   byId('close-stretch').classList.toggle('primary', !fromLibrary);
   byId('library-timer').hidden = !fromLibrary;
+  byId('hold-side-label').hidden = !hold.side;
+  byId('hold-side-phase').hidden = !hold.side;
+  byId('hold-duration-label').textContent = hold.side ? 'Duration per side' : 'Duration';
   if (fromLibrary) {
     byId('hold-duration').value = '30';
+    byId('hold-side').value = 'Both';
     renderHold();
   }
-  byId('stretch-cue').textContent = hold.side
-    ? hold.cue.replace('the indicated', 'your left')
-    : hold.cue;
   byId('stretch-card').showModal();
-  paintPose(hold, byId('stretch-figure'));
+  paintLibrarySide();
+}
+
+function paintLibrarySide(side) {
+  const chosen = byId('library-timer').hidden ? '' : byId('hold-side').value;
+  const shown = inspectedStretch.side ? (side || (chosen === 'Right' ? 'Right' : 'Left')) : '';
+  byId('stretch-cue').textContent = sideCue(inspectedStretch.cue, shown);
+  paintPose({ ...inspectedStretch, side: shown }, byId('stretch-figure'));
 }
 
 function paintPose(step, canvas = figure) {
@@ -173,30 +190,43 @@ function formatTime(seconds) {
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 }
 
-function renderHold() {
+function renderHold(withChime = false) {
   const duration = byId('hold-duration');
   const state = holdTimer?.read();
-  const finished = state?.index === 1;
+  const step = state && librarySteps[state.index];
+  const previous = librarySteps?.[lastHoldIndex];
+  const finished = Boolean(state && !step);
   holdRunning = state?.running ?? false;
   const seconds = state?.seconds ?? Number(duration.value);
+  if (withChime) {
+    if (previous?.kind === 'hold' && state.index !== lastHoldIndex) playChime(true);
+    else if (step?.kind === 'hold' && holdRunning && seconds >= 1 && seconds <= 3
+        && (seconds !== lastHoldSecond || state.index !== lastHoldIndex)) playChime();
+  }
+  if (step && state.index !== lastHoldIndex && inspectedStretch) paintLibrarySide(step.side);
+  lastHoldIndex = state?.index;
+  lastHoldSecond = seconds;
   const countdown = formatTime(seconds);
   if (byId('hold-countdown').textContent !== countdown) byId('hold-countdown').textContent = countdown;
   const status = finished ? 'Timer complete' : holdTimer && !holdRunning ? 'Paused' : '';
   if (byId('hold-status').textContent !== status) byId('hold-status').textContent = status;
+  const phase = step?.name ?? (step?.side ? step.side + ' side' : '');
+  if (byId('hold-side-phase').textContent !== phase) byId('hold-side-phase').textContent = phase;
   byId('hold-toggle').textContent = finished ? 'Start again' : holdRunning ? 'Pause' : holdTimer ? 'Resume' : 'Start timer';
   duration.disabled = Boolean(holdTimer && !finished);
+  byId('hold-side').disabled = duration.disabled;
   if (finished) {
     holdTimer = undefined;
     releaseWakeLock();
-    playChime();
   }
 }
 
 function finish(completed) {
-  const { routine } = session;
+  const { routine, logId, skipped } = session;
   session = undefined;
   releaseWakeLock();
   if (completed) {
+    fitness?.logPreset(logId, routine.minutes, routine.minutes * 60 - skipped);
     byId('finished-routine').textContent = routineName(routine);
     show('finished', 'finished-title');
   } else {
@@ -208,14 +238,20 @@ function render(withChime = false) {
   if (!session) return;
   const state = session.timer.read();
   const step = session.routine.steps[state.index];
+  const previous = session.routine.steps[session.shown];
+  if (withChime && previous?.kind === 'hold' && state.index !== session.shown) {
+    playChime(true);
+  } else if (withChime && step?.kind === 'hold' && state.running && state.seconds >= 1 && state.seconds <= 3
+      && (session.shown !== state.index || session.lastSecond !== state.seconds)) {
+    playChime();
+  }
+  session.lastSecond = state.seconds;
   if (!step) {
-    if (withChime) playChime();
     finish(true);
     return;
   }
   session.running = state.running;
   if (session.shown !== state.index) {
-    if (withChime) playChime();
     session.shown = state.index;
     const following = session.routine.steps[state.index + 1];
     const nextHold = session.routine.steps[state.index + (step.kind === 'hold' ? 2 : 1)];
@@ -278,13 +314,18 @@ byId('browse-library').addEventListener('click', () => {
   show('library', 'library-title');
 });
 byId('hold-duration').addEventListener('change', renderHold);
+byId('hold-side').addEventListener('change', () => { renderHold(); paintLibrarySide(); });
 byId('hold-toggle').addEventListener('click', () => {
   if (holdRunning) {
     pauseSession();
     return;
   }
   unlockAudio();
-  holdTimer ??= createTimer([{ seconds: Number(byId('hold-duration').value) }]);
+  if (!holdTimer) {
+    librarySteps = holdSteps(Number(byId('hold-duration').value), inspectedStretch?.side ? byId('hold-side').value : '');
+    holdTimer = createTimer(librarySteps);
+    lastHoldIndex = undefined;
+  }
   holdTimer.resume();
   renderHold();
   keepAwake();
@@ -321,7 +362,7 @@ byId('start').addEventListener('click', () => {
     total += step.seconds;
     return previous;
   });
-  session = { routine: selected, timer: createTimer(selected.steps), elapsed, shown: -1 };
+  session = { routine: selected, timer: createTimer(selected.steps), elapsed, shown: -1, logId: crypto.randomUUID(), skipped: 0 };
   byId('session-name').textContent = routineName(selected);
   session.timer.resume();
   render();
@@ -339,6 +380,8 @@ byId('pause').addEventListener('click', () => {
   }
 });
 byId('skip').addEventListener('click', () => {
+  const state = session.timer.read();
+  session.skipped += state.seconds;
   session.timer.skip();
   render();
 });
@@ -352,10 +395,11 @@ document.addEventListener('freeze', pauseSession);
 setInterval(() => {
   if (document.hidden) pauseSession();
   else if (session?.running) render(true);
-  else if (holdRunning) renderHold();
+  else if (holdRunning) renderHold(true);
 }, 100);
 paintTheme();
 paintSound();
+fitness = initFitness({ show, unlockAudio, playChime });
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed.', error));

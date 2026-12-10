@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Stretch App",
-  "short_name": "Stretch App",
+  "name": "Move",
+  "short_name": "Move",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

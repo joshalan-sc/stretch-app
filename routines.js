@@ -26,6 +26,16 @@ const presets = [
 
 export const changeSeconds = 5;
 
+export function holdSteps(seconds, choice = '') {
+  const hold = side => ({ kind: 'hold', seconds, side });
+  if (choice !== 'Both') return [hold(choice)];
+  return [hold('Left'), { kind: 'change', name: 'Switch sides', seconds: changeSeconds, side: 'Right' }, hold('Right')];
+}
+
+export function sideCue(cue, side) {
+  return side ? cue.replace('the indicated', 'your ' + side.toLowerCase()) : cue;
+}
+
 export const routines = presets.map(({ name, minutes, sequence }) => {
   const holds = sequence.flatMap(entry => {
     const [pose, seconds = 30] = Array.isArray(entry) ? entry : [entry];

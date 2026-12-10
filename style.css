@@ -120,6 +120,41 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 #sequence h2 { font-size: 1rem; margin: 1.2rem 0 .5rem; }
 #sequence ul, #library-list { display: grid; gap: .4rem; margin: 0; padding: 0; list-style: none; }
 #browse-library { width: 100%; margin-top: 1.25rem; }
+#browse-fitness { width: 100%; margin-top: .65rem; }
+#today { margin-top: 1.5rem; }
+#quick-activity { width: 100%; }
+.fitness-nav, .fitness-fields { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem; margin-block: .65rem; }
+.fitness-nav [aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.fitness-fields > label { flex: 1 1 8rem; min-width: 0; }
+.fitness-fields output { margin: auto .35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+#fitness input:not([type="file"]), .exercise-card input {
+  display: block; width: 100%; min-height: 2.75rem; margin-top: .35rem; padding: .5rem .65rem;
+  border: 1px solid var(--line); border-radius: .75rem; background: var(--card); color: var(--ink); font: inherit;
+}
+.fitness-fields select { margin-bottom: 0; }
+.fitness-list { display: grid; gap: .45rem; padding: 0; list-style: none; }
+.fitness-list > li, .fitness-list > article { padding: .6rem; border: 1px solid var(--line); border-radius: .75rem; }
+.fitness-list p { margin: .25rem 0 0; }
+.history-chart { margin: .75rem 0; padding: .8rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--card); }
+.history-chart h3 { margin: 0; font-size: 1rem; }
+.history-chart p { margin: .25rem 0 0; font-size: .85rem; }
+.history-chart canvas { display: block; width: 100%; height: 206px; margin-top: .65rem; }
+.history-chart details { margin-top: .4rem; }
+.history-chart ol { padding-left: 1.5rem; }
+.exercise-card {
+  width: min(30rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); padding: 1.2rem;
+  border: 1px solid var(--line); border-radius: 1rem; background: var(--card); color: var(--ink);
+}
+.exercise-card::backdrop { background: #081329a6; }
+.exercise-card h2 { margin: .35rem 0; }
+.exercise-diagrams { display: grid; justify-items: center; align-items: start; margin-top: .5rem; }
+.exercise-diagrams.paired { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: .35rem; }
+.exercise-diagrams figure { width: min(100%, 10rem); margin: 0; text-align: center; }
+.exercise-diagrams canvas { display: block; width: 100%; height: auto; }
+.exercise-diagrams figcaption { color: var(--muted); font-size: .85rem; font-weight: 650; }
+.pose-arrow { display: none; align-self: center; color: var(--muted); }
+.exercise-diagrams.paired .pose-arrow { display: block; }
+#exercise-clock { display: inline-block; font-size: 2rem; margin-right: .55rem; }
 select {
   display: block;
   width: 100%;
@@ -152,7 +187,7 @@ select {
 #stretch-duration { margin: .4rem 0 0; font-size: .9rem; }
 #stretch-card button, #options-card button { width: 100%; }
 #library-timer { margin: 0 0 .65rem; }
-.hold-settings { display: flex; align-items: center; justify-content: center; gap: .6rem; }
+.hold-settings { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .6rem; }
 .hold-settings select { width: auto; margin: .25rem 0 .6rem; }
 #hold-countdown { font-size: clamp(2.6rem, 11vw, 4rem); }
 #hold-status { margin: .35rem 0; }

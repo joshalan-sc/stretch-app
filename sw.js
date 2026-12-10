@@ -1,10 +1,11 @@
 // Bump this version whenever a bundled file changes.
 const prefix = 'stretch-app:' + self.registration.scope + ':';
-const cacheName = prefix + 'v4';
+const cacheName = prefix + 'v9';
 const shell = new URL('./index.html', self.registration.scope).href;
 const files = [
   './index.html', './style.css', './app.js', './routines.js', './timer.js',
-  './poses.js', './library.js', './manifest.webmanifest', './icon-192.png', './icon-512.png',
+  './poses.js', './library.js', './fitness.js', './fitness-data.js', './exercises.js', './exercise-poses.js', './progress-charts.js',
+  './manifest.webmanifest', './icon-192.png', './icon-512.png',
 ].map(path => new URL(path, self.registration.scope).href);
 
 self.addEventListener('install', event => {

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f2f5fb">
-  <title>Stretch App</title>
+  <title>Move</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon-192.png">
   <link rel="stylesheet" href="./style.css">
@@ -12,7 +12,7 @@
 </head>
 <body>
   <header>
-    <span class="brand"><img src="./icon-192.png" alt="">Stretch App</span>
+    <span class="brand"><img src="./icon-192.png" alt="">Move</span>
     <div class="preferences">
       <button id="theme" type="button" aria-label="Dark theme" aria-pressed="false">Dark</button>
       <button id="sound" type="button" aria-label="Chime" aria-pressed="false">Chime off</button>
@@ -23,7 +23,81 @@
     <section id="home" aria-labelledby="home-title">
       <h1 id="home-title" tabindex="-1">Choose a routine</h1>
       <div id="presets"></div>
+      <section id="today" aria-labelledby="today-title">
+        <h2 id="today-title">Today</h2>
+        <button id="quick-activity" class="primary" type="button">Log activity</button>
+        <p id="today-minutes"></p>
+        <div class="fitness-nav">
+          <span id="today-steps">Steps</span>
+          <button id="open-steps" type="button">Enter steps</button>
+        </div>
+        <ul id="today-list" class="fitness-list"></ul>
+        <p id="today-status" role="status"></p>
+      </section>
       <button id="browse-library" type="button">Stretch library →</button>
+      <button id="browse-fitness" type="button">Exercise & activity →</button>
+    </section>
+    <section id="fitness" hidden aria-labelledby="fitness-title">
+      <button class="back" type="button" data-home>← Routines</button>
+      <h1 id="fitness-title" tabindex="-1">Exercise & activity</h1>
+      <nav class="fitness-nav" aria-label="Exercise and activity">
+        <button type="button" data-fitness="exercises" aria-pressed="true">Exercises</button>
+        <button type="button" data-fitness="custom" aria-pressed="false">Custom routines</button>
+        <button type="button" data-fitness="history" aria-pressed="false">Activity log</button>
+      </nav>
+      <p id="fitness-status" role="status"></p>
+      <div id="fitness-exercises">
+        <div class="fitness-fields">
+          <label>Equipment<select id="exercise-equipment"><option value="">All</option><option>Bodyweight</option><option>Dumbbells</option><option>Resistance band</option></select></label>
+          <label>Body area<select id="exercise-area"><option value="">All</option></select></label>
+        </div>
+        <div id="exercise-list" class="fitness-list"></div>
+      </div>
+      <div id="fitness-custom" hidden>
+        <h2>Build a routine</h2>
+        <form id="routine-form">
+          <label>Routine name<input id="custom-name" maxlength="80" required></label>
+          <div class="fitness-fields">
+            <label>Movement<select id="custom-movement"></select></label>
+            <button type="button" id="custom-add">Add movement</button>
+          </div>
+          <ol id="custom-draft" class="fitness-list"></ol>
+          <div class="fitness-nav">
+            <button type="submit" class="primary">Save routine</button>
+            <button type="button" id="custom-clear">Clear draft</button>
+          </div>
+        </form>
+        <h2>Saved routines</h2>
+        <div id="custom-list" class="fitness-list"></div>
+      </div>
+      <div id="fitness-history" hidden>
+        <h2>Log cycling</h2>
+        <div class="fitness-nav"><button id="manual-cycling" type="button">Log a ride manually</button></div>
+        <div class="fitness-fields">
+          <output id="ride-time" aria-label="Cycling stopwatch">0:00</output>
+          <button type="button" id="ride-toggle">Start stopwatch</button>
+          <button type="button" id="ride-save" disabled>Save elapsed time</button>
+        </div>
+        <h2>Log body weight</h2>
+        <form id="bodyweight-form" class="fitness-fields">
+          <label>Weight (kg)<input id="bodyweight-value" type="number" min=".1" max="1000" step="any" required inputmode="decimal"></label>
+          <button type="submit">Save weight</button>
+        </form>
+        <h2>Progress</h2>
+        <div class="fitness-fields">
+          <label>Show<select id="history-filter"><option value="">All activity</option></select></label>
+          <label>Date range<select id="history-range"><option value="">All dates</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select></label>
+        </div>
+        <div id="history-progress"></div>
+        <h2>History</h2>
+        <ul id="history-list" class="fitness-list"></ul>
+        <h2>Backup</h2>
+        <div class="fitness-nav">
+          <button type="button" id="backup-download">Export backup</button>
+          <button type="button" id="backup-open">Import backup</button>
+          <input type="file" id="backup-upload" accept="application/json,.json" hidden>
+        </div>
+      </div>
     </section>
     <section id="library" hidden aria-labelledby="library-title">
       <button class="back" type="button" data-home>← Routines</button>
@@ -59,9 +133,77 @@
     <section id="finished" hidden aria-labelledby="finished-title">
       <h1 id="finished-title" tabindex="-1">Routine complete</h1>
       <p id="finished-routine"></p>
+      <p id="preset-log-status" role="status"></p>
+      <button id="undo-preset" type="button" hidden>Undo log</button>
       <button class="primary start" type="button" data-home>Back to routines</button>
     </section>
   </main>
+  <dialog id="activity-card" class="exercise-card" aria-labelledby="activity-title">
+    <h2 id="activity-title">Log activity</h2>
+    <form id="activity-form">
+      <label>Activity<select id="activity-type" required></select></label>
+      <div class="fitness-fields">
+        <label>Date<input id="activity-date" type="date" required></label>
+        <label>Minutes (optional)<input id="activity-minutes" type="number" min=".1" max="1440" step="any" inputmode="decimal"></label>
+      </div>
+      <div id="quick-durations" class="fitness-nav" aria-label="Quick durations"></div>
+      <label>Note (optional)<input id="activity-note" maxlength="160"></label>
+      <div class="fitness-nav">
+        <button class="primary" type="submit">Save activity</button>
+        <button id="close-activity" type="button">Cancel</button>
+      </div>
+      <p id="activity-status" role="status"></p>
+    </form>
+  </dialog>
+  <dialog id="steps-card" class="exercise-card" aria-labelledby="steps-title">
+    <h2 id="steps-title">Daily steps</h2>
+    <form id="steps-form">
+      <div class="fitness-fields">
+        <label>Date<input id="steps-date" type="date" required></label>
+        <label>Step total<input id="steps-total" type="number" min="0" max="9007199254740991" step="1" inputmode="numeric" required></label>
+      </div>
+      <div class="fitness-nav"><button class="primary" type="submit">Save steps</button><button id="close-steps" type="button">Cancel</button></div>
+      <p id="steps-status" role="status"></p>
+    </form>
+  </dialog>
+  <dialog id="exercise-card" class="exercise-card" aria-labelledby="exercise-title">
+    <p id="exercise-position" class="phase"></p>
+    <h2 id="exercise-title" tabindex="-1" autofocus></h2>
+    <div id="exercise-diagrams" class="exercise-diagrams">
+      <figure>
+        <canvas id="exercise-pose-1" width="424" height="360" aria-hidden="true"></canvas>
+        <figcaption id="exercise-pose-label-1"></figcaption>
+      </figure>
+      <span class="pose-arrow" aria-hidden="true">→</span>
+      <figure id="exercise-second-frame" hidden>
+        <canvas id="exercise-pose-2" width="424" height="360" aria-hidden="true"></canvas>
+        <figcaption id="exercise-pose-label-2"></figcaption>
+      </figure>
+    </div>
+    <p id="exercise-cue"></p>
+    <p id="exercise-last" hidden></p>
+    <label id="exercise-swap-label" hidden>Swap for this session<select id="exercise-swap"></select></label>
+    <form id="exercise-form">
+      <div class="fitness-fields">
+        <label id="exercise-side-label" hidden>Sides<select id="exercise-side"><option value="Both">Both sides</option><option value="Left">Left only</option><option value="Right">Right only</option></select></label>
+        <label id="exercise-reps-label">Reps per set<input id="exercise-reps" type="number" min="1" max="1000" inputmode="numeric"></label>
+        <label id="exercise-sets-label">Sets<input id="exercise-sets" type="number" min="1" max="100" value="1" inputmode="numeric"></label>
+        <label id="exercise-weight-label">Weight per dumbbell (kg)<input id="exercise-weight" type="number" min="0" max="1000" step="any" inputmode="decimal" placeholder="Optional"></label>
+        <label id="exercise-seconds-label"><span id="exercise-seconds-caption">Seconds</span><input id="exercise-seconds" type="number" min="1" max="3600" value="30" inputmode="numeric"></label>
+      </div>
+      <div id="exercise-timing" hidden>
+        <p id="exercise-side-phase" role="status" hidden></p>
+        <output id="exercise-clock" class="clock" aria-label="Time remaining"></output>
+        <button type="button" id="exercise-timer-toggle">Start timer</button>
+      </div>
+      <div class="fitness-nav">
+        <button type="submit" class="primary" id="exercise-save">Log exercise</button>
+        <button type="button" id="exercise-skip" hidden>Skip</button>
+        <button type="button" id="exercise-close">Close</button>
+      </div>
+      <p id="exercise-status" role="status"></p>
+    </form>
+  </dialog>
   <dialog id="stretch-card" aria-labelledby="stretch-title" aria-describedby="stretch-cue">
     <h2 id="stretch-title"></h2>
     <p id="stretch-duration"></p>
@@ -69,7 +211,8 @@
     <p id="stretch-cue"></p>
     <div id="library-timer" hidden>
       <div class="hold-settings">
-        <label for="hold-duration">Duration</label>
+        <label id="hold-side-label" hidden>Sides<select id="hold-side"><option value="Both">Both sides</option><option value="Left">Left only</option><option value="Right">Right only</option></select></label>
+        <label id="hold-duration-label" for="hold-duration">Duration</label>
         <select id="hold-duration">
           <option value="15">15 sec</option>
           <option value="30" selected>30 sec</option>
@@ -77,6 +220,7 @@
           <option value="60">60 sec</option>
         </select>
       </div>
+      <p id="hold-side-phase" role="status" hidden></p>
       <div id="hold-countdown" class="clock" role="timer" aria-label="Time remaining"></div>
       <p id="hold-status" role="status"></p>
       <button id="hold-toggle" class="primary" type="button">Start timer</button>
