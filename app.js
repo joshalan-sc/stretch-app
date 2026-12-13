@@ -5,15 +5,25 @@ import { areas, stretchesFor } from './library.js';
 import { initFitness } from './fitness.js';
 
 const byId = id => document.getElementById(id);
-const screens = ['home', 'library', 'preview', 'session', 'finished', 'fitness'];
+const screens = ['home', 'stretch', 'library', 'preview', 'session', 'finished', 'fitness'];
 const schemeColors = {
   navy: ['#f2f5fb', '#101b30'],
   plum: ['#f8f2f8', '#24162b'],
   slate: ['#f4f5f6', '#1b2027'],
+  red: ['#fff3f2', '#2a1719'],
+  yellow: ['#fcf8e9', '#242014'],
+  green: ['#eff8f1', '#14251c'],
+  orange: ['#fff5eb', '#2a1c13'],
+  brown: ['#f7f1ea', '#251e19'],
 };
 const figure = byId('figure');
 const displayName = step => step.side ? step.name + ' · ' + step.side : step.name;
-const routineName = routine => routine.name + ' · ' + routine.minutes + ' min';
+const routineSeconds = routine => routine.steps.reduce((sum, step) => sum + step.seconds, 0);
+const routineDuration = routine => {
+  const seconds = routineSeconds(routine);
+  return Math.floor(seconds / 60) + ' min' + (seconds % 60 ? ' ' + seconds % 60 + ' sec' : '');
+};
+const routineName = routine => routine.name + ' · ' + routineDuration(routine);
 let selected;
 let session;
 let holdTimer;
@@ -102,9 +112,16 @@ async function keepAwake() {
   finally { wakeRequest = false; }
 }
 
-function show(screen, focusId) {
+function show(screen, focusId, navigation = screen) {
+  if (screen !== 'session' && session) {
+    session = undefined;
+    releaseWakeLock();
+  }
   if (screen === 'home') fitness?.renderToday();
   for (const id of screens) byId(id).hidden = id !== screen;
+  for (const [tab, id] of Object.entries({ home: 'nav-home', library: 'browse-library', history: 'nav-history', progress: 'nav-progress' })) {
+    byId(id).setAttribute('aria-current', tab === navigation ? 'page' : 'false');
+  }
   byId(focusId).focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
@@ -112,21 +129,26 @@ function show(screen, focusId) {
 function openPreview(routine) {
   selected = routine;
   byId('preview-title').textContent = routine.name;
-  byId('preview-time').textContent = routine.minutes + ' min · includes changeovers';
-  const sections = ['standing', 'lying'].map(position => {
-    const section = document.createElement('section');
-    const heading = document.createElement('h2');
-    heading.textContent = position === 'standing' ? 'Standing' : 'Lying down';
-    const list = document.createElement('ul');
-    for (const hold of routine.holds.filter(item => item.position === position && item.side !== 'Right')) {
-      const duration = hold.seconds + (hold.side ? ' sec per side' : ' sec');
-      list.append(stretchRow(hold, duration));
+  byId('preview-time').textContent = routineDuration(routine) + ' · includes changeovers';
+  const sections = [];
+  let list;
+  let position;
+  for (const hold of routine.holds) {
+    if (hold.side === 'Right') continue;
+    if (hold.position !== position) {
+      position = hold.position;
+      const section = document.createElement('section');
+      const heading = document.createElement('h2');
+      heading.textContent = position === 'standing' ? 'Standing' : 'Lying down';
+      list = document.createElement('ul');
+      section.append(heading, list);
+      sections.push(section);
     }
-    section.append(heading, list);
-    return section;
-  });
+    const duration = hold.seconds + (hold.side ? ' sec per side' : ' sec');
+    list.append(stretchRow(hold, duration));
+  }
   byId('sequence').replaceChildren(...sections);
-  show('preview', 'preview-title');
+  show('preview', 'preview-title', 'home');
 }
 
 function stretchRow(hold, detail, fromLibrary = false) {
@@ -226,9 +248,9 @@ function finish(completed) {
   session = undefined;
   releaseWakeLock();
   if (completed) {
-    fitness?.logPreset(logId, routine.minutes, routine.minutes * 60 - skipped);
+    fitness?.logPreset(logId, routine.minutes, routineSeconds(routine) - skipped, ...(routine.edited ? [routine.name] : []));
     byId('finished-routine').textContent = routineName(routine);
-    show('finished', 'finished-title');
+    show('finished', 'finished-title', 'home');
   } else {
     openPreview(routine);
   }
@@ -267,7 +289,7 @@ function render(withChime = false) {
   const countdown = formatTime(state.seconds);
   if (byId('countdown').textContent !== countdown) byId('countdown').textContent = countdown;
   const elapsed = session.elapsed[state.index] + step.seconds - state.seconds;
-  byId('progress').value = elapsed / (session.routine.minutes * 60);
+  byId('progress').value = elapsed / session.total;
   byId('pause').textContent = state.running ? 'Pause' : 'Resume';
 }
 
@@ -295,7 +317,10 @@ byId('sound').addEventListener('click', () => {
   unlockAudio();
   playChime();
 });
-byId('options').addEventListener('click', () => byId('options-card').showModal());
+byId('options').addEventListener('click', () => {
+  fitness?.loadOptions();
+  byId('options-card').showModal();
+});
 byId('scheme').value = scheme;
 byId('scheme').addEventListener('change', event => {
   scheme = event.target.value;
@@ -309,10 +334,12 @@ for (const area of areas) {
   byId('library-type').append(option);
 }
 byId('library-type').addEventListener('change', renderLibrary);
-byId('browse-library').addEventListener('click', () => {
+function openLibrary() {
   renderLibrary();
   show('library', 'library-title');
-});
+}
+byId('browse-library').addEventListener('click', openLibrary);
+byId('stretch-library').addEventListener('click', openLibrary);
 byId('hold-duration').addEventListener('change', renderHold);
 byId('hold-side').addEventListener('change', () => { renderHold(); paintLibrarySide(); });
 byId('hold-toggle').addEventListener('click', () => {
@@ -336,25 +363,35 @@ byId('stretch-card').addEventListener('close', () => {
   holdRunning = false;
   releaseWakeLock();
 });
-for (const routine of routines) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'preset';
-  const title = document.createElement('strong');
-  title.textContent = routine.name;
-  const duration = document.createElement('span');
-  duration.textContent = routine.minutes + ' min';
-  const arrow = document.createElement('span');
-  arrow.textContent = '→';
-  arrow.setAttribute('aria-hidden', 'true');
-  button.append(title, duration, arrow);
-  button.addEventListener('click', () => openPreview(routine));
-  byId('presets').append(button);
+function renderPresets(presets = routines) {
+  const container = byId('presets');
+  container.replaceChildren();
+  for (const routine of presets) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'preset';
+    const title = document.createElement('strong');
+    title.textContent = routine.name;
+    const duration = document.createElement('span');
+    duration.textContent = routineDuration(routine);
+    const arrow = document.createElement('span');
+    arrow.textContent = '→';
+    arrow.setAttribute('aria-hidden', 'true');
+    button.append(title, duration, arrow);
+    button.addEventListener('click', () => openPreview(routine));
+    container.append(button);
+  }
 }
+renderPresets();
 document.querySelectorAll('[data-home]').forEach(button => {
   button.addEventListener('click', () => show('home', 'home-title'));
 });
-byId('start').addEventListener('click', () => {
+function openStretch() {
+  show('stretch', 'stretch-presets-title', 'home');
+}
+document.querySelectorAll('[data-stretch]').forEach(button => button.addEventListener('click', openStretch));
+function startRoutine(routine) {
+  selected = routine;
   unlockAudio();
   let total = 0;
   const elapsed = selected.steps.map(step => {
@@ -362,13 +399,16 @@ byId('start').addEventListener('click', () => {
     total += step.seconds;
     return previous;
   });
-  session = { routine: selected, timer: createTimer(selected.steps), elapsed, shown: -1, logId: crypto.randomUUID(), skipped: 0 };
+  session = { routine: selected, timer: createTimer(selected.steps), elapsed, total, shown: -1, logId: crypto.randomUUID(), skipped: 0 };
   byId('session-name').textContent = routineName(selected);
   session.timer.resume();
   render();
-  show('session', 'step-title');
+  show('session', 'step-title', 'home');
   keepAwake();
-});
+}
+byId('start').addEventListener('click', () => startRoutine(selected));
+byId('edit-preset').addEventListener('click', () => fitness?.editPreset(selected));
+byId('quick-stretch').addEventListener('click', openStretch);
 byId('pause').addEventListener('click', () => {
   if (session.running) {
     pauseSession();
@@ -399,7 +439,7 @@ setInterval(() => {
 }, 100);
 paintTheme();
 paintSound();
-fitness = initFitness({ show, unlockAudio, playChime });
+fitness = initFitness({ show, unlockAudio, playChime, renderPresets, openStretch });
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed.', error));

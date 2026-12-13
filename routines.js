@@ -36,10 +36,10 @@ export function sideCue(cue, side) {
   return side ? cue.replace('the indicated', 'your ' + side.toLowerCase()) : cue;
 }
 
-export const routines = presets.map(({ name, minutes, sequence }) => {
+export function buildRoutine({ name, minutes, sequence }, catalog = moves) {
   const holds = sequence.flatMap(entry => {
     const [pose, seconds = 30] = Array.isArray(entry) ? entry : [entry];
-    const [name, position, cue, paired] = moves[pose];
+    const [name, position, cue, paired] = catalog[pose];
     return (paired ? ['Left', 'Right'] : ['']).map(side => ({
       kind: 'hold', pose, position, name, side, cue, seconds,
     }));
@@ -47,9 +47,12 @@ export const routines = presets.map(({ name, minutes, sequence }) => {
   const steps = holds.flatMap((hold, index) => {
     if (!index) return [hold];
     const previous = holds[index - 1];
-    const name = previous.pose === hold.pose ? 'Switch sides'
-      : previous.position !== hold.position ? 'Move to the floor' : 'Get ready';
+    const name = previous.pose === hold.pose && previous.side === 'Left' && hold.side === 'Right' ? 'Switch sides'
+      : previous.position === 'standing' && hold.position !== 'standing' ? 'Move to the floor'
+      : previous.position !== 'standing' && hold.position === 'standing' ? 'Stand up' : 'Get ready';
     return [{ ...hold, kind: 'change', name, seconds: changeSeconds }, hold];
   });
-  return { name, minutes, holds, steps };
-});
+  return { name, minutes, sequence, holds, steps };
+}
+
+export const routines = presets.map(preset => buildRoutine(preset));

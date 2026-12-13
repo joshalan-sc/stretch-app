@@ -1,6 +1,6 @@
 // Bump this version whenever a bundled file changes.
 const prefix = 'stretch-app:' + self.registration.scope + ':';
-const cacheName = prefix + 'v9';
+const cacheName = prefix + 'v14';
 const shell = new URL('./index.html', self.registration.scope).href;
 const files = [
   './index.html', './style.css', './app.js', './routines.js', './timer.js',

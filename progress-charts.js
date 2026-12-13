@@ -1,5 +1,5 @@
 export function measurementPoints(entries, measure) {
-  return entries.map(entry => ({ time: Date.parse(entry.day ? entry.day + 'T12:00:00' : entry.date), value: measure(entry) }))
+  return entries.map(entry => ({ time: Date.parse(entry.day ? entry.day + 'T' + (entry.time ?? '12:00') : entry.date), value: measure(entry) }))
     .filter(point => Number.isFinite(point.time) && Number.isFinite(point.value))
     .sort((a, b) => a.time - b.time);
 }
