@@ -1,33 +1,40 @@
-import { movements, readBackup, mergeBackup, activityTypes, activityLabels, presetTypes, localDay, localTime, activeWeight, saveWeight, addActivity } from './fitness-data.js';
+import { movements, readBackup, mergeBackup, activityLabels, presetTypes, localDay, localTime, activeWeight, saveWeight, addActivity, makeRoutineShare, importRoutineShare } from './fitness-data.js';
 import { createTimer } from './timer.js';
 import { drawPose } from './poses.js';
 import { exercisePoses } from './exercise-poses.js';
 import { drawProgressChart, measurementPoints, timedActivityByDay } from './progress-charts.js';
 import { holdSteps, sideCue, buildRoutine, routines } from './routines.js';
 import { swapGroups } from './exercises.js';
+import { t, locale, movementName, movementCue, tagsLabel } from './i18n.js';
 
 const byId = id => document.getElementById(id);
 const key = 'stretch-fitness-v1';
 const movementById = new Map(movements.map(movement => [movement.id, movement]));
-const exerciseCatalog = movements.filter(movement => movement.area);
-const isStretch = id => movementById.get(id)?.equipment === 'Stretch library';
+const exerciseCatalog = movements;
+const isStretch = id => movementById.get(id)?.type === 'stretch';
 const routineType = routine => routine.type ?? (routine.items.every(isStretch) ? 'stretch' : 'strength');
 const stretchCatalog = Object.fromEntries(movements.filter(movement => isStretch(movement.id))
   .map(({ pose, name, position, cue, side }) => [pose, [name, position, cue, Boolean(side)]]));
-const activityName = id => activityLabels[id] ?? presetTypes[id] ?? (id === 'bodyweight' ? 'Body weight' : movementById.get(id)?.name);
-const activityKey = entry => entry.activityLabel ? 'other:' + entry.activityLabel.toLocaleLowerCase() : entry.movement;
+const activityName = id => Object.hasOwn(activityLabels, id) ? t(activityLabels[id]) : Object.hasOwn(presetTypes, id) ? t(presetTypes[id]) : id === 'bodyweight' ? t('Body weight') : movementName(movementById.get(id));
+const isActivity = entry => Object.hasOwn(activityLabels, entry.movement);
+const normalizedName = name => name.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+const activityKey = entry => {
+  if (!isActivity(entry)) return entry.movement;
+  const name = normalizedName(entry.activityLabel ?? activityLabels[entry.movement]);
+  return Object.keys(activityLabels).find(id => normalizedName(activityLabels[id]) === name) ?? 'other:' + name;
+};
 const entryDay = entry => entry.day ?? localDay(new Date(entry.date));
 const durationText = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-const dateText = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-const displayDay = (day, options = { dateStyle: 'medium' }) => new Date(day + 'T12:00:00').toLocaleDateString(undefined, options);
-const weightText = kg => kg.toLocaleString(undefined, { maximumFractionDigits: 3 }) + ' kg';
-const minutesText = seconds => (seconds / 60).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' min';
+const dateText = value => new Date(value).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
+const displayDay = (day, options = { dateStyle: 'medium' }) => new Date(day + 'T12:00:00').toLocaleDateString(locale, options);
+const weightText = kg => kg.toLocaleString(locale, { maximumFractionDigits: 3 }) + ' kg';
+const minutesText = seconds => (seconds / 60).toLocaleString(locale, { maximumFractionDigits: 1 }) + ' min';
 const compareWeights = (a, b) => (b.day + b.time).localeCompare(a.day + a.time) || Date.parse(b.date) - Date.parse(a.date);
 
 function button(label, action) {
   const control = document.createElement('button');
   control.type = 'button';
-  control.textContent = label;
+  control.textContent = t(label);
   control.addEventListener('click', action);
   return control;
 }
@@ -36,7 +43,7 @@ function option(value, label) {
   return new Option(label, value);
 }
 
-export function initFitness({ show, unlockAudio, playChime, renderPresets = () => {}, openStretch = () => {} }) {
+export function initFitness({ show, unlockAudio, playChime, renderPresets = () => {}, openStretch = () => {}, getPreferences = () => ({}), applyPreferences = () => {} }) {
   const status = byId('fitness-status');
   const card = byId('exercise-card');
   const progress = byId('history-progress');
@@ -62,8 +69,26 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
   let lastSecond;
   let rideStart;
   let rideElapsed = 0;
+  let rideLogId;
   let timedActivity;
+  let activityEditId;
+  let editingExerciseId;
   let rideFrame;
+  const stopwatchKey = 'move-stopwatch-v1';
+  try {
+    const saved = JSON.parse(localStorage.getItem(stopwatchKey) ?? 'null');
+    if (saved && Number.isFinite(saved.elapsed) && saved.elapsed >= 0
+      && (saved.started === null || Number.isFinite(saved.started))) {
+      rideElapsed = saved.elapsed;
+      rideStart = saved.started ?? undefined;
+      rideLogId = typeof saved.id === 'string' ? saved.id : undefined;
+      byId('ride-name').value = typeof saved.name === 'string' ? saved.name : '';
+    }
+  } catch { /* An invalid draft should not affect the activity log. */ }
+  function saveStopwatch() {
+    try { localStorage.setItem(stopwatchKey, JSON.stringify({ elapsed: rideElapsed, started: rideStart ?? null, id: rideLogId, name: byId('ride-name').value })); }
+    catch { /* Continue timing in memory if storage is unavailable. */ }
+  }
   let undoId;
   let weightEditId;
   let weightReplaceId;
@@ -74,10 +99,12 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     try {
       const saved = localStorage.getItem(key);
       data = saved ? readBackup(JSON.parse(saved)) : empty();
+      movementById.clear();
+      for (const movement of [...movements, ...data.customExercises ?? []]) movementById.set(movement.id, movement);
       readable = true;
     } catch {
       readable = false;
-      status.textContent = 'The saved activity log could not be opened.';
+      status.textContent = t('The saved activity log could not be opened.');
     }
   }
 
@@ -90,14 +117,16 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       const next = readBackup(changed);
       localStorage.setItem(key, JSON.stringify(next));
       data = next;
-      status.textContent = message;
+      movementById.clear();
+      for (const movement of [...movements, ...data.customExercises ?? []]) movementById.set(movement.id, movement);
+      status.textContent = t(message);
       renderToday();
       renderHistory();
       renderWeightHistory();
       renderRoutines();
       return true;
     } catch {
-      status.textContent = 'Could not save. Check that browser storage is available and try again.';
+      status.textContent = t('Could not save. Check that browser storage is available and try again.');
       return false;
     }
   }
@@ -112,14 +141,24 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     const title = document.createElement('strong');
     title.textContent = entry.activityLabel ?? entry.routineName ?? activityName(entry.movement);
     const detail = document.createElement('p');
-    const result = entry.seconds ? durationText(entry.seconds) : entry.reps ? entry.sets + ' × ' + entry.reps + ' reps' : '';
+    const result = entry.seconds ? durationText(entry.seconds) : entry.reps ? entry.sets + ' × ' + entry.reps + ' ' + t('reps') : '';
     const date = showDate ? (entry.day ? [displayDay(entry.day), entry.time].filter(Boolean).join(' · ') : dateText(entry.date)) : '';
-    const side = entry.side === 'Both' ? 'Both sides' : entry.side;
-    detail.textContent = [date, result, entry.distance === undefined ? '' : entry.distance.toLocaleString() + ' km',
+    const side = entry.side === 'Both' ? t('Both sides') : t(entry.side);
+    detail.textContent = [date, result, entry.distance === undefined ? '' : entry.distance.toLocaleString(locale) + ' km',
       side, entry.kg === undefined ? '' : weightText(entry.kg), entry.note,
-      entry.inactive ? 'Duplicate saved for review' : ''].filter(Boolean).join(' · ');
+      entry.inactive ? t('Duplicate saved for review') : ''].filter(Boolean).join(' · ');
     row.append(title);
     if (detail.textContent) row.append(detail);
+    if (isActivity(entry)) {
+      const actions = document.createElement('div');
+      actions.className = 'fitness-nav';
+      actions.append(button('Edit', () => openActivity(undefined, undefined, entry)), button('Delete', () => {
+        if (window.confirm(t('Delete this activity?'))) persist(current => ({
+          ...current, entries: current.entries.filter(item => item.id !== entry.id)
+        }), 'Activity deleted.');
+      }));
+      row.append(actions);
+    }
     return row;
   }
 
@@ -131,7 +170,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     const total = entries.reduce((sum, entry) => sum + (entry.seconds ?? 0), 0);
     byId('home-title').textContent = displayDay(day, { weekday: 'long', month: 'long', day: 'numeric' });
     const latest = data.entries.filter(entry => entry.movement === 'bodyweight' && !entry.inactive).sort(compareWeights)[0];
-    byId('today-weight').textContent = latest ? weightText(latest.kg) : 'Log first weight';
+    byId('today-weight').textContent = latest ? weightText(latest.kg) : t('Log first weight');
     const target = data.goalMinutes ?? 30;
     const meter = byId('today-goal-meter');
     meter.hidden = !target;
@@ -140,18 +179,35 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     if (target) {
       meter.max = target;
       meter.value = Math.min(total / 60, target);
-      meter.setAttribute('aria-valuetext', minutesText(total) + ' of ' + target + ' minutes');
+      meter.setAttribute('aria-valuetext', minutesText(total) + t(' of ') + target + t(' minutes'));
     }
     const steps = data.steps[day];
-    byId('today-steps').textContent = steps === undefined ? 'Enter steps' : steps.toLocaleString();
+    byId('today-steps').textContent = steps === undefined ? t('Enter steps') : steps.toLocaleString(locale);
   }
 
   function renderExercises() {
     const equipment = field('equipment').value;
     const area = field('area').value;
-    const matching = exerciseCatalog.filter(item => (!equipment || item.equipment.startsWith(equipment)) && (!area || item.area === area));
+    const catalog = [...exerciseCatalog, ...(data.customExercises ?? []).filter(item => !item.archived)];
+    const type = field('type').value;
+    const measurement = field('measurement').value;
+    const difficulty = field('difficulty').value;
+    const equipmentTags = item => item.equipment.split(/\s*(?:\+|,)\s*/).filter(Boolean);
+    const areaTags = item => item.area.split(/\s*[&,]\s*/).filter(Boolean);
+    const weighted = item => item.weighted ?? item.equipment.startsWith('Dumbbells');
+    const refreshFilter = (control, values, selected) => {
+      control.replaceChildren(option('', t('All')), ...[...new Set(values)].sort().map(value => option(value, tagsLabel(value))));
+      control.value = selected;
+    };
+    refreshFilter(field('equipment'), catalog.flatMap(equipmentTags), equipment);
+    refreshFilter(field('area'), catalog.flatMap(areaTags), area);
+    const matching = catalog.filter(item => (!equipment || equipmentTags(item).includes(equipment)) && (!area || areaTags(item).includes(area))
+      && (!type || type === (isStretch(item.id) ? 'stretch' : 'strength'))
+      && (!measurement || (measurement === 'weight' ? weighted(item) : item.mode === measurement))
+      && (!difficulty || difficulty === (item.difficulty ?? 'Unspecified')))
+      .sort((a, b) => movementName(a).localeCompare(movementName(b), locale));
     byId('exercise-list').replaceChildren(...matching.map(item => {
-      const row = button(item.name + ' · ' + item.equipment, () => openMovement(item.id));
+      const row = button(movementName(item) + ' · ' + (item.id.startsWith('custom-') ? item.equipment : tagsLabel(item.equipment)), () => openMovement(item.id));
       return row;
     }));
   }
@@ -160,8 +216,8 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     const filter = byId(panel + '-filter');
     const choice = filter.value;
     const available = new Map(data.entries.map(row => [activityKey(row), row.activityLabel ?? activityName(row.movement)]));
-    if (panel === 'progress') available.set('bodyweight', 'Body weight');
-    filter.replaceChildren(option('', 'All activity'), ...Array.from(available, ([id, label]) => option(id, label)));
+    if (panel === 'progress') available.set('bodyweight', t('Body weight'));
+    filter.replaceChildren(option('', t('All activity')), ...Array.from(available, ([id, label]) => option(id, label)));
     filter.value = available.has(choice) ? choice : '';
     const days = Number(byId(panel + '-range').value);
     const cutoff = new Date();
@@ -174,7 +230,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
 
   function renderHistory() {
     byId('history-list').replaceChildren(...filteredEntries('history').map(entry => activityRow(entry, true)));
-    const cardio = data.entries.filter(entry => Object.hasOwn(activityTypes, entry.movement))
+    const cardio = data.entries.filter(isActivity)
       .sort((a, b) => entryDay(b).localeCompare(entryDay(a)) || Date.parse(b.date) - Date.parse(a.date));
     byId('cardio-log').replaceChildren(...cardio.map(entry => activityRow(entry, true)));
     byId('cardio-empty').hidden = Boolean(cardio.length);
@@ -182,24 +238,46 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     const choice = byId('progress-filter').value;
     progress.replaceChildren();
     charts.length = 0;
-    if (!entries.length) progress.textContent = data.entries.length ? 'No entries in this date range.' : 'No activity logged yet.';
+    if (!entries.length) progress.textContent = t(data.entries.length ? 'No entries in this date range.' : 'No activity logged yet.');
     else if (!choice) {
       renderProgress('Timed activity by day', timedActivityByDay(entries), 'min', { daily: true });
+      renderProgress('Timed activity by week', timedActivityByDay(entries, 'week'), 'min', { daily: true });
+      renderProgress('Timed activity by month', timedActivityByDay(entries, 'month'), 'min', { daily: true });
       renderProgress('Body weight', measurementPoints(entries.filter(entry => entry.movement === 'bodyweight'), entry => entry.kg),
         'kg', { trend: true, zoom: true });
       const help = document.createElement('p');
-      help.textContent = 'Choose an activity under Show to see its individual progress.';
+      help.textContent = t('Choose an activity under Show to see its individual progress.');
       progress.append(help);
     }
     else {
       const bodyWeight = choice === 'bodyweight';
-      renderProgress(bodyWeight ? 'Body weight' : 'Weight per dumbbell', measurementPoints(entries, entry => entry.kg),
+      renderProgress(bodyWeight ? 'Body weight' : movementById.get(choice)?.equipment.startsWith('Dumbbells') ? 'Weight per dumbbell' : 'Weight', measurementPoints(entries, entry => entry.kg),
         'kg', { trend: true, zoom: bodyWeight });
       renderProgress('Total reps', measurementPoints(entries, entry => entry.sets * entry.reps), 'reps');
       renderProgress('Time per entry', measurementPoints(entries, entry => entry.seconds / 60), 'min');
-      if (choice === 'cycling' || choice === 'walk') {
-        renderProgress(choice === 'cycling' ? 'Distance per ride' : 'Distance per walk', measurementPoints(entries, entry => entry.distance), 'km');
+      if (entries.some(entry => entry.distance !== undefined)) {
+        renderProgress(choice === 'cycling' ? 'Distance per ride' : choice === 'walk' ? 'Distance per walk' : 'Distance per entry', measurementPoints(entries, entry => entry.distance), 'km');
       }
+    }
+    const summary = new Map();
+    for (const entry of entries.filter(isActivity)) {
+      const key = activityKey(entry);
+      const item = summary.get(key) ?? { name: entry.activityLabel ?? activityName(entry.movement), count: 0, seconds: 0 };
+      item.count++;
+      item.seconds += entry.seconds ?? 0;
+      summary.set(key, item);
+    }
+    if (summary.size) {
+      const heading = document.createElement('h3');
+      heading.textContent = t('Activity frequency and duration');
+      const list = document.createElement('ul');
+      for (const item of [...summary.values()].sort((a, b) => a.name.localeCompare(b.name, locale))) {
+        const row = document.createElement('li');
+        row.textContent = item.name + ' · ' + item.count + ' ' + t(item.count === 1 ? 'entry' : 'entries')
+          + ' · ' + minutesText(item.seconds);
+        list.append(row);
+      }
+      progress.append(heading, list);
     }
     redrawCharts();
   }
@@ -215,7 +293,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     const selected = entry ?? (today ? activeWeight(data.entries, localDay()) : undefined);
     const now = new Date();
     weightEditId = selected?.id;
-    byId('weight-title').textContent = selected ? 'Edit weight' : 'Log weight';
+    byId('weight-title').textContent = t(selected ? 'Edit weight' : 'Log weight');
     byId('weight-date').value = selected?.day ?? localDay(now);
     byId('weight-time').value = selected?.time ?? localTime(now);
     byId('bodyweight-value').value = selected?.kg ?? '';
@@ -240,13 +318,13 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     }, 'Weight saved.');
     if (saved) {
       byId('weight-card').close();
-      byId('today-status').textContent = 'Weight saved.';
+      byId('today-status').textContent = t('Weight saved.');
     } else if (conflict) {
       weightReplaceId = conflict.id;
-      byId('weight-conflict').textContent = displayDay(conflict.day) + ' already has '
-        + weightText(conflict.kg) + ' at ' + conflict.time + '. '
-        + (weightEditId ? 'You can keep that entry for review and make this one active.' : 'You can update that entry.');
-      byId('weight-resolve').textContent = weightEditId ? 'Make this entry active' : 'Update existing entry';
+      byId('weight-conflict').textContent = displayDay(conflict.day) + t(' already has ')
+        + weightText(conflict.kg) + t(' at ') + conflict.time + '. '
+        + t(weightEditId ? 'You can keep that entry for review and make this one active.' : 'You can update that entry.');
+      byId('weight-resolve').textContent = t(weightEditId ? 'Make this entry active' : 'Update existing entry');
       byId('weight-resolve').hidden = false;
     } else {
       byId('weight-conflict').textContent = status.textContent;
@@ -257,28 +335,28 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     const entries = data.entries.filter(entry => entry.movement === 'bodyweight').sort(compareWeights);
     const conflicts = entries.filter(entry => entry.inactive).length;
     const hasToday = Boolean(activeWeight(entries, localDay()));
-    byId('history-weight').textContent = hasToday ? "Edit today's weight" : 'Log weight';
+    byId('history-weight').textContent = t(hasToday ? "Edit today's weight" : 'Log weight');
     byId('weight-other-date').hidden = !hasToday;
     byId('weight-table-wrap').hidden = !entries.length;
-    byId('weight-review').textContent = !entries.length ? 'No weigh-ins yet.' : conflicts
-      ? 'Duplicate entries are kept for review. Edit one to move it to another date or make it active.' : '';
+    byId('weight-review').textContent = t(!entries.length ? 'No weigh-ins yet.' : conflicts
+      ? 'Duplicate entries are kept for review. Edit one to move it to another date or make it active.' : '');
     byId('weight-history').replaceChildren(...entries.map(entry => {
       const row = document.createElement('tr');
-      for (const value of [displayDay(entry.day), entry.time, weightText(entry.kg) + (entry.inactive ? ' · Review' : '')]) {
+      for (const value of [displayDay(entry.day), entry.time, weightText(entry.kg) + (entry.inactive ? ' · ' + t('Review') : '')]) {
         const cell = document.createElement('td');
         cell.textContent = value;
         row.append(cell);
       }
       const actions = document.createElement('td');
-      const description = weightText(entry.kg) + ' on ' + displayDay(entry.day) + ' at ' + entry.time;
+      const description = weightText(entry.kg) + t(' on ') + displayDay(entry.day) + t(' at ') + entry.time;
       const edit = button('Edit', () => openWeight(entry));
-      edit.setAttribute('aria-label', 'Edit ' + description);
+      edit.setAttribute('aria-label', t('Edit') + ' ' + description);
       const remove = button('Delete', () => {
-        if (window.confirm('Delete the weight entry of ' + description + '?')) {
+        if (window.confirm(t('Delete the weight entry of ') + description + '?')) {
           persist(current => ({ ...current, entries: current.entries.filter(item => item.id !== entry.id) }), 'Weight deleted.');
         }
       });
-      remove.setAttribute('aria-label', 'Delete ' + description);
+      remove.setAttribute('aria-label', t('Delete') + ' ' + description);
       actions.append(edit, remove);
       row.append(actions);
       return row;
@@ -290,21 +368,21 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     const chart = document.createElement('section');
     chart.className = 'history-chart';
     const title = document.createElement('h3');
-    title.textContent = metric + ' (' + unit + ')';
+    title.textContent = t(metric) + ' (' + t(unit) + ')';
     const latest = points.at(-1);
     const summary = document.createElement('p');
-    const valueText = value => new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value) + ' ' + unit;
-    summary.textContent = 'Latest · ' + valueText(latest.value) + ' · ' + new Date(latest.time).toLocaleDateString()
-      + (options.zoom ? ' · Weight axis zoomed to your measurements' : '');
+    const valueText = value => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value) + ' ' + t(unit);
+    summary.textContent = t('Latest') + ' · ' + valueText(latest.value) + ' · ' + new Date(latest.time).toLocaleDateString(locale)
+      + (options.zoom ? ' · ' + t('Weight axis zoomed to your measurements') : '');
     const canvas = document.createElement('canvas');
     canvas.setAttribute('aria-hidden', 'true');
     const details = document.createElement('details');
     const label = document.createElement('summary');
-    label.textContent = 'Chart data (' + points.length + ')';
+    label.textContent = t('Chart data') + ' (' + points.length + ')';
     const list = document.createElement('ol');
     for (const { time, value } of points) {
       const row = document.createElement('li');
-      row.textContent = (options.daily ? new Date(time).toLocaleDateString() : dateText(time)) + ' · ' + valueText(value);
+      row.textContent = (options.daily ? new Date(time).toLocaleDateString(locale) : dateText(time)) + ' · ' + valueText(value);
       list.append(row);
     }
     details.append(label, list);
@@ -316,18 +394,31 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
   function renderDraft() {
     byId('custom-draft').replaceChildren(...draft.map((item, index) => {
       const row = document.createElement('li');
-      row.textContent = movementById.get(item.id).name;
-      if (editingPreset) {
+      row.textContent = movementName(movementById.get(item.id));
+      if (editingPreset || movementById.get(item.id).mode === 'seconds') {
         const label = document.createElement('label');
-        label.textContent = movementById.get(item.id).side ? 'Seconds per side' : 'Seconds';
+        label.textContent = t(movementById.get(item.id).side ? 'Seconds per side' : 'Seconds');
         const duration = document.createElement('input');
         duration.type = 'number';
         duration.min = 1;
-        duration.max = 300;
+        duration.max = editingPreset ? 300 : 3600;
         duration.required = true;
-        duration.value = item.seconds;
+        duration.value = item.seconds ?? 30;
         duration.addEventListener('input', () => { item.seconds = Number(duration.value); });
         label.append(duration);
+        row.append(label);
+      }
+      if (!editingPreset && movementById.get(item.id).mode === 'reps') {
+        const label = document.createElement('label');
+        label.textContent = t('Planned sets');
+        const sets = document.createElement('input');
+        sets.type = 'number';
+        sets.min = 1;
+        sets.max = 100;
+        sets.required = true;
+        sets.value = item.sets ?? 1;
+        sets.addEventListener('input', () => { item.sets = Number(sets.value); });
+        label.append(sets);
         row.append(label);
       }
       const actions = document.createElement('div');
@@ -354,18 +445,30 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     renderDraft();
   }
 
+  function renderMovementChoices() {
+    const query = byId('custom-search').value.trim().toLocaleLowerCase();
+    const available = editingPreset ? movements : [...movementById.values()];
+    const matching = available.filter(item => !item.archived && isStretch(item.id) === (editorType === 'stretch')
+      && [item.name, movementName(item), item.area, tagsLabel(item.area ?? ''), item.equipment, tagsLabel(item.equipment)].some(value => value?.toLocaleLowerCase().includes(query)))
+      .sort((a, b) => movementName(a).localeCompare(movementName(b), locale));
+    const select = byId('custom-movement');
+    select.replaceChildren(...matching.map(item => option(item.id, movementName(item))));
+    select.value = matching[0]?.id ?? '';
+    byId('custom-add').disabled = !matching.length;
+  }
+
   function prepareEditor(type, preset) {
     editorType = type;
     editingPreset = preset;
     clearDraft();
-    byId('routine-editor-title').textContent = preset ? 'Edit stretch preset' : 'Build a ' + type + ' routine';
-    byId('custom-clear').textContent = preset ? 'Restore draft' : 'Clear draft';
+    byId('routine-editor-title').textContent = t(preset ? 'Edit stretch preset' : type === 'stretch' ? 'Build a stretch routine' : 'Build a strength routine');
+    byId('custom-clear').textContent = t(preset ? 'Restore draft' : 'Clear draft');
     byId('editor-saved-title').hidden = Boolean(preset);
     byId('custom-list').hidden = Boolean(preset);
-    byId('custom-movement').replaceChildren(...movements.filter(movement => isStretch(movement.id) === (type === 'stretch'))
-      .map(movement => option(movement.id, movement.name)));
+    byId('custom-search').value = '';
+    renderMovementChoices();
     if (preset) {
-      byId('custom-name').value = preset.name;
+      byId('custom-name').value = preset.edited && !preset.defaultName ? preset.name : t(preset.name);
       draft = preset.sequence.map(item => {
         const [pose, seconds = 30] = Array.isArray(item) ? item : [item];
         return { id: 'stretch-' + pose, seconds };
@@ -382,12 +485,12 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       title.textContent = routine.name;
       const duration = document.createElement('span');
       if (routineType(routine) === 'stretch') {
-        const seconds = routine.items.flatMap(id => holdSteps(30, movementById.get(id).side ? 'Both' : ''))
+        const seconds = routine.items.flatMap((id, index) => holdSteps(routine.plan?.[index]?.seconds ?? 30, movementById.get(id).side ? 'Both' : ''))
           .reduce((total, step) => total + step.seconds, 0);
-        duration.textContent = '≈ ' + (seconds / 60).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' min';
+        duration.textContent = '≈ ' + (seconds / 60).toLocaleString(locale, { maximumFractionDigits: 1 }) + ' min';
       }
       const arrow = document.createElement('span');
-      arrow.textContent = '→';
+      arrow.textContent = t('→');
       arrow.setAttribute('aria-hidden', 'true');
       row.append(title, duration, arrow);
       return row;
@@ -399,7 +502,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     byId('strength-empty').hidden = data.routines.some(routine => routineType(routine) === 'strength');
     renderPresets(routines.map(routine => {
       const preset = data.presets?.[routine.minutes];
-      return preset ? { ...buildRoutine({ ...preset, minutes: routine.minutes }, stretchCatalog), edited: true } : routine;
+      return preset ? { ...buildRoutine({ ...preset, minutes: routine.minutes }, stretchCatalog), edited: true, defaultName: preset.defaultName } : routine;
     }));
   }
 
@@ -407,23 +510,67 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     pickedRoutine = routine;
     openFitness('routine');
     byId('fitness-title').textContent = routine.name;
-    byId('saved-routine-items').replaceChildren(...routine.items.map(id => {
+    byId('saved-routine-items').replaceChildren(...routine.items.map((id, index) => {
       const item = document.createElement('li');
-      item.textContent = movementById.get(id).name;
+      const movement = movementById.get(id);
+      const plan = routine.plan?.[index];
+      const detail = movement.mode === 'seconds'
+        ? (plan?.seconds ?? 30) + ' ' + t(movement.side ? 'sec per side' : 'sec')
+        : (plan?.sets ?? 1) + ' ' + t((plan?.sets ?? 1) === 1 ? 'set' : 'sets');
+      item.textContent = movementName(movement) + ' | ' + detail;
       return item;
     }));
     byId('saved-routine-duration-note').hidden = routineType(routine) !== 'stretch';
   }
 
+  function exportRoutine(routine) {
+    refreshData();
+    try {
+      const file = makeRoutineShare(routine, data.customExercises ?? []);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'move-routine.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) { status.textContent = t(error.message); }
+  }
+  byId('share-routine').onclick = () => exportRoutine(pickedRoutine);
+  for (const id of ['stretch-import', 'strength-import']) byId(id).onclick = () => byId('routine-import-file').click();
+  byId('routine-import-file').onchange = async event => {
+    const input = event.target;
+    try {
+      if (!input.files[0]) return;
+      byId('routine-import-status').textContent = '';
+      const file = JSON.parse(await input.files[0].text());
+      refreshData();
+      const used = new Set([...data.routines.map(item => item.id), ...(data.customExercises ?? []).map(item => item.id)]);
+      const freshId = () => {
+        let id;
+        do { id = crypto.randomUUID(); } while (used.has(id) || used.has('custom-' + id));
+        used.add(id);
+        used.add('custom-' + id);
+        return id;
+      };
+      const { routine, exercises } = importRoutineShare(file, freshId);
+      if (persist(current => ({ ...current, routines: [...current.routines, routine],
+        customExercises: [...(current.customExercises ?? []), ...exercises] }), 'Routine imported.')) previewRoutine(routine);
+      else { byId('routine-import-status').textContent = status.textContent; show('home', 'home-title'); }
+    } catch (error) {
+      status.textContent = t('Could not import routine: ') + t(error.message);
+      byId('routine-import-status').textContent = status.textContent;
+      show('home', 'home-title');
+    } finally { input.value = ''; }
+  };
   byId('saved-routine-start').onclick = () => {
-    run = { routine: pickedRoutine, index: 0 };
+    run = { routine: pickedRoutine, index: 0, startedAt: Date.now(), logged: [] };
     openMovement(pickedRoutine.items[0]);
   };
   byId('saved-routine-edit').onclick = () => {
     const routine = pickedRoutine;
     prepareEditor(routineType(routine));
     editId = routine.id;
-    draft = routine.items.map(id => ({ id }));
+    draft = routine.items.map((id, index) => ({ id, ...routine.plan?.[index] }));
     byId('custom-name').value = routine.name;
     openFitness('custom');
     renderDraft();
@@ -443,38 +590,48 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     lastSecond = undefined;
     byId('exercise-form').reset();
     const timed = active.mode === 'seconds';
-    field('title').textContent = active.name;
+    const planned = run?.routine.plan?.[run.index];
+    field('seconds').value = planned?.seconds ?? 30;
+    field('sets').value = planned?.sets ?? 1;
+    field('title').textContent = movementName(active);
+    const note = data.setupNotes?.[id] ?? '';
+    field('note').value = note;
+    field('note-area').hidden = Boolean(run);
+    field('note-display').textContent = note;
+    field('note-display').hidden = !run || !note;
+    byId('custom-exercise-actions').hidden = Boolean(run) || !id.startsWith('custom-') || Boolean(active.archived);
     const alternatives = swapGroups.find(group => group.some(([variantId]) => variantId === id));
     field('swap-label').hidden = !alternatives;
     field('swap').replaceChildren(...(alternatives ?? []).map(([variantId, label]) =>
-      option(variantId, label + ' · ' + movementById.get(variantId).name)));
+      option(variantId, t(label) + ' · ' + movementName(movementById.get(variantId)))));
     field('swap').value = id;
     const last = data.entries.filter(entry => entry.movement === id).sort((a, b) => Date.parse(b.date) - Date.parse(a.date))[0];
     field('last').hidden = !last;
     if (last) {
-      const measure = last.seconds ? durationText(last.seconds) : last.sets + ' × ' + last.reps + ' reps';
-      field('last').textContent = ['Last logged', measure, last.kg === undefined ? '' : last.kg + ' kg'].filter(Boolean).join(' · ');
+      const measure = last.seconds ? durationText(last.seconds) : last.sets + ' × ' + last.reps + ' ' + t('reps');
+      field('last').textContent = [t('Last logged'), measure, last.kg === undefined ? '' : weightText(last.kg)].filter(Boolean).join(' · ');
     }
     field('position').textContent = run
-      ? run.routine.name + ' · ' + (run.index + 1) + ' of ' + run.routine.items.length
-      : active.equipment;
+      ? run.routine.name + ' · ' + (run.index + 1) + t(' of ') + run.routine.items.length
+      : active.id.startsWith('custom-') ? active.equipment : tagsLabel(active.equipment);
     field('reps-label').hidden = timed;
     field('sets-label').hidden = timed;
     field('reps').required = !timed;
     field('sets').required = !timed;
     field('seconds-label').hidden = !timed;
-    field('seconds-caption').textContent = active.side ? 'Seconds per side' : 'Seconds';
+    field('seconds-caption').textContent = t(active.side ? 'Seconds per side' : 'Seconds');
     field('side-label').hidden = !active.side;
     field('side-phase').hidden = !active.side;
     field('side-phase').textContent = '';
     field('side').value = 'Both';
     field('seconds').required = timed;
     field('seconds').disabled = false;
-    field('weight-label').hidden = !active.equipment.startsWith('Dumbbells');
+    field('weight-label').hidden = !(active.weighted ?? active.equipment.startsWith('Dumbbells'));
+    field('weight-caption').textContent = t(active.equipment.startsWith('Dumbbells') ? 'Weight per dumbbell (kg)' : 'Weight (kg)');
     field('timing').hidden = !timed;
     field('skip').hidden = !run;
-    field('close').textContent = run ? 'End routine' : 'Close';
-    field('save').textContent = run ? 'Log & continue' : 'Log exercise';
+    field('close').textContent = t(run ? 'End routine' : 'Close');
+    field('save').textContent = t(run ? 'Log & continue' : 'Log exercise');
     field('status').textContent = '';
     paintHold();
     if (!card.open) card.showModal();
@@ -482,24 +639,59 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
   }
 
   function paintMovement(side = active.side && (field('side').value === 'Right' ? 'Right' : 'Left')) {
-    field('cue').textContent = sideCue(active.cue, side);
-    const poses = exercisePoses[active.id] ?? [['Hold position', { floor: active.floor }]];
+    field('cue').textContent = movementCue(active, side, sideCue(active.cue, side));
+    const poses = exercisePoses[active.id] ?? (active.pose ? [['Hold position', { floor: active.floor }]] : []);
+    field('diagrams').hidden = !poses.length;
     field('diagrams').classList.toggle('paired', poses.length === 2);
     field('second-frame').hidden = poses.length !== 2;
     poses.forEach(([caption, frame], index) => {
       const position = index + 1;
-      field('pose-label-' + position).textContent = caption;
+      field('pose-label-' + position).textContent = t(caption);
       drawPose(field('pose-' + position), active.pose, side, frame.floor, frame.joints ? frame : undefined);
     });
   }
 
-  function advance() {
-    if (run && ++run.index < run.routine.items.length) openMovement(run.routine.items[run.index]);
-    else {
-      if (run) status.textContent = 'Routine complete.';
-      card.close();
-    }
+  function showRoutineSummary(completedRun) {
+    const skipped = completedRun.routine.items.length - completedRun.logged.length;
+    const seconds = Math.max(0, Math.floor((Date.now() - completedRun.startedAt) / 1000));
+    status.textContent = '';
+    byId('routine-summary-name').textContent = completedRun.routine.name;
+    byId('routine-summary-message').textContent = t(completedRun.logged.length
+      ? 'Well done! Your exercises have been saved.' : 'No exercises were logged this time.');
+    byId('routine-summary-time').textContent = durationText(seconds);
+    const count = completedRun.logged.length;
+    byId('routine-summary-count').textContent = count + ' ' + t(count === 1 ? 'movement logged' : 'movements logged')
+      + (skipped ? ' · ' + skipped + ' ' + t('skipped') : '');
+    byId('routine-summary-heading').hidden = !count;
+    byId('routine-summary-items').replaceChildren(...completedRun.logged.map(entry => {
+      const row = document.createElement('li');
+      const title = document.createElement('strong');
+      title.textContent = movementName(movementById.get(entry.movement));
+      const detail = document.createElement('p');
+      const measure = entry.seconds !== undefined
+        ? durationText(entry.seconds)
+        : entry.sets + ' ' + t(entry.sets === 1 ? 'set' : 'sets') + ' × ' + entry.reps + ' ' + t('reps');
+      detail.textContent = [measure, entry.side === 'Both' ? t('Both sides') : t(entry.side),
+        entry.kg === undefined ? '' : weightText(entry.kg)].filter(Boolean).join(' · ');
+      row.append(title, detail);
+      return row;
+    }));
+    openFitness('complete', t(skipped ? 'Routine finished' : 'Routine complete'));
   }
+
+  function advance() {
+    if (!card.open) return;
+    if (run && ++run.index < run.routine.items.length) {
+      openMovement(run.routine.items[run.index]);
+      return;
+    }
+    const completedRun = run;
+    run = undefined;
+    card.close();
+    if (completedRun) showRoutineSummary(completedRun);
+  }
+
+  byId('routine-summary-done').onclick = () => show('home', 'home-title');
 
   function paintHold(tick = false) {
     const state = hold?.read();
@@ -514,11 +706,11 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     if (step?.side && state.index !== lastPhase) paintMovement(step.side);
     lastPhase = state?.index;
     lastSecond = seconds;
-    const phase = step?.name ?? (step?.side ? step.side + ' side' : '');
+    const phase = t(step?.name ?? (step?.side ? step.side + ' side' : ''));
     if (field('side-phase').textContent !== phase) field('side-phase').textContent = phase;
     const countdown = durationText(seconds);
     if (field('clock').textContent !== countdown) field('clock').textContent = countdown;
-    field('timer-toggle').textContent = done ? 'Start again' : state?.running ? 'Pause' : hold ? 'Resume' : 'Start timer';
+    field('timer-toggle').textContent = t(done ? 'Start again' : state?.running ? 'Pause' : hold ? 'Resume' : 'Start timer');
     field('seconds').disabled = Boolean(hold && !done);
     field('side').disabled = field('seconds').disabled;
     field('swap').disabled = Boolean(hold && !done);
@@ -530,7 +722,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     const seconds = Math.max(0, Math.floor(elapsed / 1000));
     const active = rideStart !== undefined;
     byId('ride-time').textContent = durationText(seconds) + '.' + String(elapsed % 1000).padStart(3, '0');
-    const label = active ? 'Pause stopwatch' : rideElapsed ? 'Resume stopwatch' : 'Start stopwatch';
+    const label = t(active ? 'Pause stopwatch' : rideElapsed ? 'Resume stopwatch' : 'Start stopwatch');
     byId('ride-toggle').setAttribute('aria-label', label);
     byId('ride-toggle').title = label;
     byId('ride-toggle-icon').textContent = active ? 'Ⅱ' : '▶';
@@ -548,59 +740,69 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
 
   function resetRide() {
     rideElapsed = 0;
+    rideLogId = undefined;
+    byId('ride-name').value = '';
     rideStart = undefined;
+    saveStopwatch();
     paintRide();
   }
 
-  function updateActivityFields() {
-    const type = byId('activity-type').value;
-    const hasDistance = type === 'cycling' || type === 'walk';
-    byId('activity-distance-label').hidden = !hasDistance;
-    byId('activity-distance').disabled = !hasDistance;
-    const other = type === 'other';
-    byId('activity-label-wrap').hidden = !other;
-    byId('activity-label').disabled = !other;
-    byId('activity-label').required = other;
-  }
-
-  function openActivity(type = 'walk', elapsedSeconds) {
+  function openActivity(name = '', elapsedSeconds, entry) {
+    refreshData();
     byId('activity-form').reset();
+    activityEditId = entry?.id;
     timedActivity = elapsedSeconds === undefined ? undefined : String(Number((elapsedSeconds / 60).toFixed(4)));
-    byId('activity-type').value = type;
-    byId('activity-date').value = localDay();
-    byId('activity-minutes').value = timedActivity ?? '';
-    byId('activity-distance').value = '';
-    byId('activity-label').value = '';
+    const timestamp = entry ? new Date(entry.date) : new Date();
+    byId('activity-title').textContent = t(entry ? 'Edit activity' : 'Log activity');
+    byId('activity-label').value = entry ? entry.activityLabel ?? activityLabels[entry.movement] : name;
+    byId('activity-date').value = entry ? entryDay(entry) : localDay(timestamp);
+    byId('activity-time').value = entry?.time ?? localTime(timestamp);
+    byId('activity-minutes').value = entry ? (entry.seconds === undefined ? '' : String(entry.seconds / 60)) : timedActivity ?? '';
+    byId('activity-distance').value = entry?.distance ?? '';
+    byId('activity-note').value = entry?.note ?? '';
+    updateActivitySuggestions();
     byId('activity-status').textContent = '';
-    updateActivityFields();
     byId('activity-card').showModal();
   }
 
-  for (const [type, name] of Object.entries(activityTypes)) byId('activity-type').append(option(type, name));
+  function updateActivitySuggestions() {
+    const names = new Map();
+    for (const previous of data.entries.filter(isActivity)) {
+      const label = previous.activityLabel ?? activityLabels[previous.movement];
+      names.set(normalizedName(label), label);
+    }
+    byId('activity-suggestions').replaceChildren(...Array.from(names.values()).sort((a, b) => a.localeCompare(b, locale)).map(name => option(name, name)));
+  }
+
   for (const minutes of [10, 15, 30, 45, 60]) {
     byId('quick-durations').append(button(minutes + ' min', () => { byId('activity-minutes').value = minutes; }));
   }
   byId('quick-activity').onclick = () => openActivity();
-  byId('activity-type').onchange = updateActivityFields;
   byId('close-activity').onclick = () => byId('activity-card').close();
   byId('activity-form').onsubmit = event => {
     event.preventDefault();
     if (!byId('activity-card').open) return;
-    const movement = byId('activity-type').value;
     const day = byId('activity-date').value;
+    const time = byId('activity-time').value;
+    const timestamp = new Date(day + 'T' + time);
     const minutes = byId('activity-minutes').value;
-    const note = byId('activity-note').value.trim();
+    const note = byId('activity-note').value;
     const distance = byId('activity-distance').value;
-    const activityLabel = byId('activity-label').value.trim();
-    if (movement === 'other' && !activityLabel) {
-      byId('activity-status').textContent = 'Enter a name for the activity.';
+    const activityLabel = byId('activity-label').value;
+    if (!activityLabel.trim() || !Number.isFinite(timestamp.getTime())) {
+      byId('activity-status').textContent = t('Enter an activity name and valid date and time.');
       return;
     }
-    if (log(movement, { day, seconds: minutes === '' ? undefined : Math.round(Number(minutes) * 60), note: note || undefined,
-      distance: ['cycling', 'walk'].includes(movement) && distance !== '' ? Number(distance) : undefined,
-      activityLabel: movement === 'other' ? activityLabel : undefined })) {
+    const entry = { id: activityEditId ?? (timedActivity === undefined ? crypto.randomUUID() : rideLogId ?? crypto.randomUUID()), date: timestamp.toISOString(), movement: 'other',
+      activityLabel, day, time, seconds: minutes === '' ? undefined : Math.round(Number(minutes) * 60),
+      note: note.trim() ? note : undefined, distance: distance !== '' ? Number(distance) : undefined };
+    const saved = persist(current => activityEditId
+      ? current.entries.some(item => item.id === activityEditId)
+        ? { ...current, entries: current.entries.map(item => item.id === activityEditId ? entry : item) } : null
+      : addActivity(current, entry), 'Activity saved.');
+    if (saved) {
       if (timedActivity !== undefined) resetRide();
-      byId('today-status').textContent = 'Activity saved.';
+      byId('today-status').textContent = t('Activity saved.');
       byId('activity-card').close();
     } else byId('activity-status').textContent = status.textContent;
   };
@@ -622,7 +824,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     const day = byId('steps-date').value;
     const total = Number(byId('steps-total').value);
     if (persist(current => ({ ...current, steps: { ...current.steps, [day]: total } }), 'Steps saved.')) {
-      byId('today-status').textContent = 'Steps saved.';
+      byId('today-status').textContent = t('Steps saved.');
       byId('steps-card').close();
     } else byId('steps-status').textContent = status.textContent;
   };
@@ -630,32 +832,32 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     if (undoId && persist(current => ({ ...current, entries: current.entries.filter(entry => entry.id !== undoId) }), 'Preset log undone.')) {
       undoId = undefined;
       byId('undo-preset').hidden = true;
-      byId('preset-log-status').textContent = 'Log removed.';
+      byId('preset-log-status').textContent = t('Log removed.');
     }
   };
 
   for (const area of new Set(exerciseCatalog.map(item => item.area))) field('area').append(option(area, area));
   prepareEditor('strength');
-  field('area').addEventListener('change', renderExercises);
-  field('equipment').addEventListener('change', renderExercises);
+  for (const filter of ['area', 'equipment', 'type', 'measurement', 'difficulty']) field(filter).addEventListener('change', renderExercises);
   function selectFitnessPanel(panel) {
     fitnessPanel = panel;
-    for (const name of ['strength', 'exercises', 'custom', 'routine', 'cardio', 'weight', 'history', 'progress']) byId('fitness-' + name).hidden = name !== panel;
+    for (const name of ['strength', 'exercises', 'custom', 'routine', 'complete', 'cardio', 'weight', 'history', 'progress']) byId('fitness-' + name).hidden = name !== panel;
     for (const tab of document.querySelectorAll('[data-fitness]')) tab.setAttribute('aria-pressed', tab.dataset.fitness === panel);
     redrawCharts();
   }
-  function openFitness(panel) {
+  function openFitness(panel, heading) {
     refreshData();
     renderExercises();
     renderRoutines();
     renderHistory();
     renderWeightHistory();
     selectFitnessPanel(panel);
+    if (panel === 'cardio') updateActivitySuggestions();
     const libraryPanel = ['exercises', 'custom', 'strength', 'routine'].includes(panel);
     byId('fitness-tabs').hidden = panel !== 'exercises';
-    byId('fitness-title').textContent = { strength: 'Strength', custom: 'Custom routines', routine: pickedRoutine?.name, history: 'History', progress: 'Progress', cardio: 'Cardio', weight: 'Body weight' }[panel]
-      ?? 'Exercise library';
-    show('fitness', 'fitness-title', libraryPanel ? 'library' : panel === 'weight' ? 'history' : panel === 'cardio' ? 'home' : panel);
+    byId('fitness-title').textContent = heading ?? (panel === 'routine' ? pickedRoutine?.name : t({ strength: 'Strength', custom: 'Custom routines', complete: 'Routine complete', routine: pickedRoutine?.name, history: 'History', progress: 'Progress', cardio: 'Activities', weight: 'Body weight' }[panel]
+      ?? 'Exercise library'));
+    show('fitness', 'fitness-title', libraryPanel ? 'library' : panel === 'weight' ? 'history' : ['cardio', 'complete'].includes(panel) ? 'home' : panel);
     redrawCharts();
   }
   byId('browse-fitness').addEventListener('click', () => openFitness('strength'));
@@ -680,29 +882,32 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       openFitness(tab.dataset.fitness);
     });
   }
+  byId('custom-search').oninput = renderMovementChoices;
   byId('custom-add').onclick = () => {
-    if (draft.length === 100) return;
+    if (draft.length === 100 || !byId('custom-movement').value) return;
     draft.push({ id: byId('custom-movement').value, seconds: 30 });
     renderDraft();
   };
   byId('custom-clear').onclick = () => prepareEditor(editorType, editingPreset);
   byId('routine-form').onsubmit = event => {
     event.preventDefault();
-    const name = byId('custom-name').value.trim();
-    if (!name || !draft.length) {
-      status.textContent = 'Enter a name and add at least one movement.';
+    const name = byId('custom-name').value;
+    if (!name.trim() || !draft.length) {
+      status.textContent = t('Enter a name and add at least one movement.');
       return;
     }
     if (editingPreset) {
       const key = editingPreset.minutes;
-      const preset = { name, sequence: draft.map(item => [movementById.get(item.id).pose, item.seconds]) };
+      const defaultName = (!editingPreset.edited || editingPreset.defaultName) && name === t(editingPreset.name);
+      const preset = { name: defaultName ? editingPreset.name : name, ...(defaultName ? { defaultName: true } : {}), sequence: draft.map(item => [movementById.get(item.id).pose, item.seconds]) };
       if (persist(current => ({ ...current, presets: { ...current.presets, [key]: preset } }), 'Preset saved.')) {
         prepareEditor('stretch');
         openStretch();
       }
       return;
     }
-    const routine = { id: editId ?? crypto.randomUUID(), name, type: editorType, items: draft.map(item => item.id) };
+    const routine = { id: editId ?? crypto.randomUUID(), name, type: editorType, items: draft.map(item => item.id),
+      plan: draft.map(item => movementById.get(item.id).mode === 'seconds' ? { seconds: item.seconds ?? 30 } : { sets: item.sets ?? 1 }) };
     if (persist(current => ({ ...current, routines: [...current.routines.filter(item => item.id !== routine.id), routine] }), 'Routine saved.')) {
       clearDraft();
       if (editorType === 'stretch') openStretch();
@@ -711,6 +916,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
   };
   byId('exercise-form').onsubmit = event => {
     event.preventDefault();
+    if (!card.open) return;
     const details = active.mode === 'seconds'
       ? { seconds: Number(field('seconds').value) }
       : { sets: Number(field('sets').value), reps: Number(field('reps').value) };
@@ -719,8 +925,10 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       if (details.side === 'Both') details.seconds *= 2;
     }
     if (!field('weight-label').hidden && field('weight').value !== '') details.kg = Number(field('weight').value);
-    if (log(active.id, details)) advance();
-    else field('status').textContent = status.textContent;
+    if (log(active.id, details)) {
+      run?.logged.push({ movement: active.id, ...details });
+      advance();
+    } else field('status').textContent = status.textContent;
   };
   field('skip').onclick = advance;
   field('close').onclick = () => card.close();
@@ -788,6 +996,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
   byId('disable-goal').onclick = () => saveGoal(0);
   byId('ride-toggle').onclick = () => {
     if (rideStart === undefined) {
+      rideLogId ??= crypto.randomUUID();
       rideStart = Date.now();
       if (rideFrame === undefined && typeof requestAnimationFrame === 'function') rideFrame = requestAnimationFrame(animateRide);
     }
@@ -795,31 +1004,100 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       rideElapsed += Date.now() - rideStart;
       rideStart = undefined;
     }
+    saveStopwatch();
     paintRide();
   };
+  byId('ride-name').oninput = saveStopwatch;
   byId('ride-reset').onclick = resetRide;
   byId('ride-save').onclick = () => {
     const seconds = paintRide();
     if (!seconds) return;
     if (rideStart !== undefined) byId('ride-toggle').onclick();
-    openActivity('cycling', Math.min(86400, seconds));
+    openActivity(byId('ride-name').value, Math.min(86400, seconds));
   };
   byId('history-filter').onchange = renderHistory;
   byId('history-range').onchange = renderHistory;
   byId('progress-filter').onchange = renderHistory;
   byId('progress-range').onchange = renderHistory;
+  function saveSetupNote(id, note) {
+    return persist(current => {
+      const setupNotes = { ...current.setupNotes };
+      if (note.trim()) setupNotes[id] = note;
+      else delete setupNotes[id];
+      return { ...current, setupNotes };
+    }, 'Setup note saved.');
+  }
+
+  field('note-save').onclick = () => {
+    if (saveSetupNote(active.id, field('note').value)) field('status').textContent = t('Setup note saved.');
+  };
+
+  function openCustomExercise(item) {
+    editingExerciseId = item?.id;
+    byId('custom-exercise-title').textContent = t(item ? 'Edit exercise' : 'Create exercise');
+    for (const [name, value] of Object.entries({ name: item?.name ?? '', type: item?.type ?? 'strength',
+      area: item?.area ?? '', equipment: item?.equipment ?? '', difficulty: item?.difficulty ?? 'Unspecified', mode: item?.mode ?? 'reps', cue: item?.cue ?? '' })) {
+      byId('custom-exercise-' + name).value = value;
+    }
+    byId('custom-exercise-weighted').checked = Boolean(item?.weighted);
+    byId('custom-exercise-type').onchange();
+    byId('custom-exercise-status').textContent = '';
+    if (card.open) card.close();
+    byId('custom-exercise-card').showModal();
+  }
+  byId('custom-exercise-type').onchange = () => {
+    const stretch = byId('custom-exercise-type').value === 'stretch';
+    if (stretch) byId('custom-exercise-mode').value = 'seconds';
+    byId('custom-exercise-mode').disabled = stretch;
+  };
+  byId('create-exercise').onclick = () => openCustomExercise();
+  byId('edit-exercise').onclick = () => openCustomExercise(active);
+  byId('custom-exercise-cancel').onclick = () => byId('custom-exercise-card').close();
+  byId('archive-exercise').onclick = () => {
+    if (window.confirm(t('Archive this exercise? Past records and routines will keep it.'))) {
+      const id = active.id;
+      if (persist(current => ({ ...current, customExercises: current.customExercises.map(item =>
+        item.id === id ? { ...item, archived: true } : item) }), 'Exercise archived.')) {
+        card.close();
+        renderExercises();
+      }
+    }
+  };
+  byId('custom-exercise-form').onsubmit = event => {
+    event.preventDefault();
+    const value = name => byId('custom-exercise-' + name).value;
+    const item = { id: editingExerciseId ?? 'custom-' + crypto.randomUUID(), name: value('name'),
+      type: value('type'), area: value('area').trim() || 'General', equipment: value('equipment').trim() || 'Bodyweight',
+      mode: value('type') === 'stretch' ? 'seconds' : value('mode'), difficulty: value('difficulty'), weighted: byId('custom-exercise-weighted').checked, cue: value('cue') };
+    if (!item.name.trim()) { byId('custom-exercise-status').textContent = t('Enter a name.'); return; }
+    if (persist(current => ({ ...current, customExercises: [...(current.customExercises ?? []).filter(other => other.id !== item.id), item] }),
+      'Exercise saved.')) {
+      byId('custom-exercise-card').close();
+      for (const filter of ['area', 'equipment', 'measurement', 'difficulty']) field(filter).value = '';
+      field('type').value = item.type;
+      renderExercises();
+    } else byId('custom-exercise-status').textContent = status.textContent;
+  };
+
+  byId('profile-form').onsubmit = event => {
+    event.preventDefault();
+    const name = byId('profile-name').value;
+    if (persist(current => ({ ...current, profile: { name, setup: true } }), 'Profile saved.')) {
+      byId('profile-status').textContent = t('Name saved.');
+    }
+  };
   byId('backup-download').onclick = () => {
     refreshData();
     if (!readable) {
       byId('backup-status').textContent = status.textContent;
       return;
     }
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ ...data, preferences: getPreferences(true) }, null, 2)], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = 'stretch-app-backup.json';
     link.click();
-    byId('backup-status').textContent = 'Backup exported.';
+    byId('backup-status').textContent = t('Backup exported.');
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   byId('backup-open').onclick = () => byId('backup-upload').click();
@@ -829,10 +1107,27 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       const file = input.files[0];
       if (!file) return;
       const incoming = readBackup(JSON.parse(await file.text()));
-      persist(current => mergeBackup(current, incoming), 'Backup imported. Existing entries and daily step totals were kept.');
+      const restorePersonalisation = (incoming.profile || incoming.preferences)
+        && window.confirm(t('Restore profile and preferences from this backup? Your current profile and preferences will be replaced.'));
+      if (persist(current => {
+        const { profile, preferences, ...records } = incoming;
+        const merged = mergeBackup({ ...current, preferences: getPreferences() }, records);
+        if (restorePersonalisation) {
+          if (profile) merged.profile = profile;
+          merged.preferences = { ...merged.preferences, ...preferences };
+          if (incoming.goalMinutes !== undefined) merged.goalMinutes = incoming.goalMinutes;
+        }
+        return merged;
+      },
+        'Backup imported. Existing entries and daily step totals were kept.')) {
+        applyPreferences(data.preferences);
+        byId('language-status').textContent = t('If the language changed, reopen Move to apply it.');
+        byId('profile-name').value = data.profile?.name ?? '';
+        byId('goal-minutes').value = data.goalMinutes ?? 30;
+      }
       byId('backup-status').textContent = status.textContent;
     } catch (error) {
-      byId('backup-status').textContent = 'Could not import: ' + error.message;
+      byId('backup-status').textContent = t('Could not import: ') + t(error.message);
     } finally {
       input.value = '';
     }
@@ -848,14 +1143,33 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
   refreshData();
   renderToday();
   renderRoutines();
+  if (rideLogId && data.entries.some(entry => entry.id === rideLogId)) resetRide();
+  paintRide();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) renderToday(); });
   return {
     redrawCharts, renderToday,
     loadOptions() {
       refreshData();
+      byId('profile-name').value = data.profile?.name ?? '';
+      byId('profile-status').textContent = '';
       byId('goal-minutes').value = data.goalMinutes ?? 30;
       byId('goal-status').textContent = '';
       byId('backup-status').textContent = '';
+    },
+    canReload() {
+      return !card.open && !byId('activity-card').open && !byId('weight-card').open && !byId('steps-card').open
+        && !byId('custom-exercise-card').open && !draft.length && !byId('custom-name').value.trim() && rideStart === undefined && !rideElapsed;
+    },
+    exportPreset(preset) {
+      exportRoutine({ id: 'preset-' + preset.minutes, name: preset.edited && !preset.defaultName ? preset.name : t(preset.name), type: 'stretch',
+        items: preset.sequence.map(item => 'stretch-' + (Array.isArray(item) ? item[0] : item)),
+        plan: preset.sequence.map(item => ({ seconds: Array.isArray(item) ? item[1] : 30 })) });
+    },
+    setupNote(id) { return data.setupNotes?.[id] ?? ''; },
+    saveSetupNote,
+    needsSetup() { return readable && !data.profile?.setup; },
+    finishSetup() {
+      if (!data.profile?.setup) persist(current => ({ ...current, profile: { name: byId('profile-name').value, setup: true } }), 'Preferences saved.');
     },
     editPreset(preset) {
       prepareEditor('stretch', preset);
@@ -864,7 +1178,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     logPreset(id, minutes, seconds, routineName) {
       undoId = seconds > 0 && log('preset-' + minutes, { seconds, routineName }, id) ? id : undefined;
       byId('undo-preset').hidden = !undoId;
-      byId('preset-log-status').textContent = undoId ? 'Logged to Today.' : seconds > 0 ? status.textContent : '';
+      byId('preset-log-status').textContent = undoId ? t('Logged to Today.') : seconds > 0 ? status.textContent : '';
     },
   };
 }

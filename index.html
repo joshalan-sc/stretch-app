@@ -54,14 +54,16 @@
         <div class="activity-options">
           <button class="activity-option" id="quick-stretch" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-stretch"/></svg>Stretch<svg class="ui-icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg></button>
           <button class="activity-option" id="browse-fitness" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-strength"/></svg>Strength<svg class="ui-icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg></button>
-          <button class="activity-option" id="quick-cardio" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-bike"/></svg>Cardio<svg class="ui-icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+          <button class="activity-option" id="quick-cardio" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-bike"/></svg>Activities<svg class="ui-icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg></button>
         </div>
         <p id="today-status" role="status"></p>
+        <p id="routine-import-status" role="status"></p>
+        <p id="update-notice" role="status" hidden></p>
       </div>
     </section>
     <section id="stretch" hidden aria-labelledby="stretch-presets-title">
       <h1 id="stretch-presets-title" tabindex="-1">Stretch</h1>
-      <div class="fitness-nav"><button id="stretch-library" type="button">Library</button><button id="stretch-custom" type="button">Create custom routine</button></div>
+      <div class="fitness-nav"><button id="stretch-library" type="button">Library</button><button id="stretch-custom" type="button">Create custom routine</button><button id="stretch-import" type="button">Import routine</button></div>
       <div id="presets"></div>
       <div id="stretch-routines" class="fitness-list"></div>
     </section>
@@ -72,17 +74,32 @@
         <button type="button" data-fitness="custom" aria-pressed="false">Custom routines</button>
       </nav>
       <p id="fitness-status" role="status"></p>
+      <div id="fitness-complete" hidden>
+        <div class="surface-card routine-summary">
+          <h2 id="routine-summary-name"></h2>
+          <p id="routine-summary-message"></p>
+          <div class="routine-summary-time">
+            <span>Elapsed time</span>
+            <strong id="routine-summary-time"></strong>
+          </div>
+          <p id="routine-summary-count"></p>
+        </div>
+        <h2 id="routine-summary-heading">Exercises logged</h2>
+        <ul id="routine-summary-items" class="fitness-list" aria-labelledby="routine-summary-heading"></ul>
+        <button id="routine-summary-done" class="primary start" type="button">Done</button>
+      </div>
       <div id="fitness-routine" hidden>
-        <p id="saved-routine-duration-note" hidden>Estimated time uses the default holds.</p>
+        <p id="saved-routine-duration-note" hidden>Estimated time includes planned holds and side switches.</p>
         <ol id="saved-routine-items"></ol>
         <div class="fitness-nav">
           <button id="saved-routine-start" type="button" class="primary">Start</button>
           <button id="saved-routine-edit" type="button">Edit routine</button>
+          <button id="share-routine" type="button">Export routine</button>
           <button id="saved-routine-back" type="button">Back to routines</button>
         </div>
       </div>
       <div id="fitness-strength" hidden>
-        <div class="fitness-nav"><button id="strength-library" type="button">Library</button><button id="strength-custom" type="button">Create custom routine</button></div>
+        <div class="fitness-nav"><button id="strength-library" type="button">Library</button><button id="strength-custom" type="button">Create custom routine</button><button id="strength-import" type="button">Import routine</button></div>
         <div id="strength-routines" class="fitness-list"></div>
         <p id="strength-empty">No saved strength routines yet.</p>
       </div>
@@ -90,7 +107,11 @@
         <div class="fitness-fields">
           <label>Equipment<select id="exercise-equipment"><option value="">All</option><option>Bodyweight</option><option>Dumbbells</option><option>Resistance band</option></select></label>
           <label>Body area<select id="exercise-area"><option value="">All</option></select></label>
+          <label>Type<select id="exercise-type"><option value="">All</option><option value="strength" selected>Strength</option><option value="stretch">Stretch</option></select></label>
+          <label>Measurement<select id="exercise-measurement"><option value="">All</option><option value="reps">Sets and repetitions</option><option value="seconds">Duration</option><option value="weight">Weight</option></select></label>
+          <label>Difficulty<select id="exercise-difficulty"><option value="">All</option><option>Beginner</option><option>Intermediate</option><option>Advanced</option><option>Unspecified</option></select></label>
         </div>
+        <button id="create-exercise" type="button">Create exercise</button>
         <div id="exercise-list" class="fitness-list"></div>
       </div>
       <div id="fitness-custom" hidden>
@@ -99,6 +120,7 @@
         <form id="routine-form">
           <label>Routine name<input id="custom-name" maxlength="80" required></label>
           <div class="fitness-fields">
+            <label>Filter movements<input id="custom-search" type="search" placeholder="Name, body area or equipment"></label>
             <label>Movement<select id="custom-movement"></select></label>
             <button type="button" id="custom-add">Add movement</button>
           </div>
@@ -115,6 +137,7 @@
         <button id="quick-activity" class="primary" type="button">Log activity</button>
         <h2>Stopwatch</h2>
         <div class="cardio-stopwatch surface-card">
+          <label>Activity name<input id="ride-name" maxlength="80" list="activity-suggestions" autocomplete="off"></label>
           <div id="ride-time" role="timer" aria-label="Stopwatch elapsed time">0:00.000</div>
           <div class="fitness-nav">
             <button type="button" id="ride-toggle" aria-label="Start stopwatch"><span id="ride-toggle-icon" aria-hidden="true">▶</span></button>
@@ -168,6 +191,7 @@
       <p id="preview-time"></p>
       <button class="primary start" type="button" id="start">Start</button>
       <button class="back" type="button" id="edit-preset">Edit routine</button>
+      <button type="button" id="share-preset">Export routine</button>
       <div id="sequence"></div>
     </section>
     <section id="session" hidden aria-labelledby="step-title">
@@ -177,6 +201,7 @@
         <p id="phase" class="phase"></p>
         <h1 id="step-title" tabindex="-1"></h1>
         <p id="cue"></p>
+        <p id="session-setup-note" hidden></p>
       </div>
       <canvas id="figure" width="440" height="376" aria-hidden="true"></canvas>
       <div class="clock" id="countdown" role="timer" aria-label="Time remaining"></div>
@@ -188,12 +213,20 @@
     </section>
     <section id="finished" hidden aria-labelledby="finished-title">
       <h1 id="finished-title" tabindex="-1">Routine complete</h1>
-      <p id="finished-routine"></p>
+      <div class="surface-card routine-summary">
+        <h2 id="finished-routine"></h2>
+        <p id="finished-message"></p>
+        <div class="routine-summary-time"><span>Routine time</span><strong id="finished-time"></strong></div>
+      </div>
+      <h2 id="finished-holds-heading">Stretch time</h2>
+      <ul id="finished-holds" class="fitness-list" aria-labelledby="finished-holds-heading"></ul>
       <p id="preset-log-status" role="status"></p>
       <button id="undo-preset" type="button" hidden>Undo log</button>
       <button class="primary start" type="button" data-stretch>Back to routines</button>
     </section>
   </main>
+  <datalist id="activity-suggestions"></datalist>
+  <input id="routine-import-file" type="file" accept="application/json,.json" hidden>
   <dialog id="weight-card" class="exercise-card" aria-labelledby="weight-title">
     <h2 id="weight-title">Log weight</h2>
     <form id="bodyweight-form">
@@ -213,12 +246,12 @@
   <dialog id="activity-card" class="exercise-card" aria-labelledby="activity-title">
     <h2 id="activity-title">Log activity</h2>
     <form id="activity-form">
-      <label>Activity<select id="activity-type" required></select></label>
-      <label id="activity-label-wrap" hidden>Activity name<input id="activity-label" maxlength="80" disabled></label>
+      <label>Activity name<input id="activity-label" maxlength="80" list="activity-suggestions" required autocomplete="off"></label>
       <div class="fitness-fields">
         <label>Date<input id="activity-date" type="date" required></label>
+        <label>Time<input id="activity-time" type="time" required></label>
         <label>Minutes (optional)<input id="activity-minutes" type="number" min=".016666" max="1440" step="any" inputmode="decimal"></label>
-        <label id="activity-distance-label" hidden>Distance in km (optional)<input id="activity-distance" type="number" min=".001" max="10000" step="any" inputmode="decimal" disabled></label>
+        <label id="activity-distance-label">Distance in km (optional)<input id="activity-distance" type="number" min=".001" max="10000" step="any" inputmode="decimal"></label>
       </div>
       <div id="quick-durations" class="fitness-nav" aria-label="Quick durations"></div>
       <label>Note (optional)<input id="activity-note" maxlength="160"></label>
@@ -256,13 +289,19 @@
     </div>
     <p id="exercise-cue"></p>
     <p id="exercise-last" hidden></p>
+    <div id="exercise-note-area">
+      <label>Personal setup note<textarea id="exercise-note" maxlength="500" rows="2"></textarea></label>
+      <button id="exercise-note-save" type="button">Save setup note</button>
+    </div>
+    <p id="exercise-note-display" hidden></p>
+    <div id="custom-exercise-actions" class="fitness-nav" hidden><button id="edit-exercise" type="button">Edit exercise</button><button id="archive-exercise" type="button">Archive exercise</button></div>
     <label id="exercise-swap-label" hidden>Swap for this session<select id="exercise-swap"></select></label>
     <form id="exercise-form">
       <div class="fitness-fields">
         <label id="exercise-side-label" hidden>Sides<select id="exercise-side"><option value="Both">Both sides</option><option value="Left">Left only</option><option value="Right">Right only</option></select></label>
         <label id="exercise-reps-label">Reps per set<input id="exercise-reps" type="number" min="1" max="1000" inputmode="numeric"></label>
         <label id="exercise-sets-label">Sets<input id="exercise-sets" type="number" min="1" max="100" value="1" inputmode="numeric"></label>
-        <label id="exercise-weight-label">Weight per dumbbell (kg)<input id="exercise-weight" type="number" min="0" max="1000" step="any" inputmode="decimal" placeholder="Optional"></label>
+        <label id="exercise-weight-label"><span id="exercise-weight-caption">Weight (kg)</span><input id="exercise-weight" type="number" min="0" max="1000" step="any" inputmode="decimal" placeholder="Optional"></label>
         <label id="exercise-seconds-label"><span id="exercise-seconds-caption">Seconds</span><input id="exercise-seconds" type="number" min="1" max="3600" value="30" inputmode="numeric"></label>
       </div>
       <div id="exercise-timing" hidden>
@@ -278,11 +317,29 @@
       <p id="exercise-status" role="status"></p>
     </form>
   </dialog>
+  <dialog id="custom-exercise-card" class="exercise-card" aria-labelledby="custom-exercise-title">
+    <h2 id="custom-exercise-title">Create exercise</h2>
+    <form id="custom-exercise-form">
+      <label>Name<input id="custom-exercise-name" maxlength="80" required></label>
+      <label>Type<select id="custom-exercise-type"><option value="strength">Strength</option><option value="stretch">Stretch</option></select></label>
+      <label>Muscle groups<input id="custom-exercise-area" maxlength="80" placeholder="General"></label>
+      <label>Equipment<input id="custom-exercise-equipment" maxlength="80" placeholder="Bodyweight"></label>
+      <label>Difficulty<select id="custom-exercise-difficulty"><option>Unspecified</option><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select></label>
+      <label>Measurement<select id="custom-exercise-mode"><option value="reps">Sets and repetitions</option><option value="seconds">Duration</option></select></label>
+      <label><input id="custom-exercise-weighted" type="checkbox"> Record weight (kg)</label>
+      <label>Instructions (optional)<textarea id="custom-exercise-cue" maxlength="500" rows="3"></textarea></label>
+      <div class="fitness-nav"><button class="primary" type="submit">Save exercise</button><button id="custom-exercise-cancel" type="button">Cancel</button></div>
+      <p id="custom-exercise-status" role="status"></p>
+    </form>
+  </dialog>
   <dialog id="stretch-card" aria-labelledby="stretch-title" aria-describedby="stretch-cue">
     <h2 id="stretch-title"></h2>
     <p id="stretch-duration"></p>
     <canvas id="stretch-figure" width="440" height="376" aria-hidden="true"></canvas>
     <p id="stretch-cue"></p>
+    <label>Personal setup note<textarea id="stretch-note" rows="2" maxlength="500"></textarea></label>
+    <button id="stretch-note-save" type="button">Save setup note</button>
+    <p id="stretch-note-status" role="status"></p>
     <div id="library-timer" hidden>
       <div class="hold-settings">
         <label id="hold-side-label" hidden>Sides<select id="hold-side"><option value="Both">Both sides</option><option value="Left">Left only</option><option value="Right">Right only</option></select></label>
@@ -305,10 +362,20 @@
   </dialog>
   <dialog id="options-card" aria-labelledby="options-title">
     <h2 id="options-title">Settings</h2>
+    <p id="personalisation-intro" hidden>Welcome to Move. Personalise your app or choose Done to skip.</p>
+    <form id="profile-form" class="fitness-fields">
+      <label>Name or nickname (optional)<input id="profile-name" maxlength="80" autocomplete="nickname"></label>
+      <button type="submit">Save name</button>
+    </form>
+    <p id="profile-status" role="status"></p>
     <div class="fitness-nav">
       <button id="theme" type="button" aria-label="Dark theme" aria-pressed="false">Dark</button>
       <button id="sound" type="button" aria-label="Chime" aria-pressed="false">Chime off</button>
     </div>
+    <label for="language">Language</label>
+    <select id="language"><option value="device">Follow device language</option><option value="en">English</option><option value="fr">Fran&#231;ais</option></select>
+    <button id="apply-language" type="button">Apply language</button>
+    <p id="language-status" role="status"></p>
     <label for="scheme">Color scheme</label>
     <select id="scheme">
       <option value="navy">Navy</option>
@@ -326,6 +393,14 @@
       <button id="disable-goal" type="button">Disable goal</button>
     </form>
     <p id="goal-status" role="status"></p>
+    <h3>About Move</h3>
+    <p>Move is a free personal movement journal, exercise guide and progress tracker. It has no ads or registration. Your records stay in this browser. Export a backup before clearing site data or changing devices.</p>
+    <p>Routine files include movement names, structure and required custom definitions. Full backups contain your personal records and preferences. Use History to delete activity and weight entries. Clearing browser storage removes local records.</p>
+    <p>To install, open Move in your mobile browser and choose Install app or Add to Home Screen from its menu. On iPhone, use Safari's Share menu and Add to Home Screen.</p>
+    <p id="app-version">Version 15.1 &middot; Release 15.1</p>
+    <button id="check-update" type="button">Check for updates</button>
+    <button id="apply-update" type="button" hidden>Apply update</button>
+    <p id="update-status" role="status"></p>
     <h3>Backup</h3>
     <div class="fitness-nav">
       <button type="button" id="backup-download">Export backup</button>
@@ -336,5 +411,4 @@
     <form method="dialog"><button class="primary" type="submit">Done</button></form>
   </dialog>
 </body>
-  <!-- Trigger GitHub Pages rebuild -->
 </html>

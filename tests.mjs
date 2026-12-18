@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { routines, holdSteps, sideCue } from './routines.js';
-import { movements, mergeBackup, readBackup, activityTypes, presetTypes, localDay, addActivity } from './fitness-data.js';
+import { routines, holdSteps, sideCue, buildRoutine } from './routines.js';
+import { movements, mergeBackup, readBackup, activityTypes, activityLabels, presetTypes, localDay, localTime, activeWeight, saveWeight, addActivity, makeRoutineShare, importRoutineShare } from './fitness-data.js';
+import { t, locale, movementName, movementCue, translateStatic, languagePreference, tagsLabel, missingMovementTranslations, resolveLanguage } from './i18n.js';
 import { exercises, swapGroups } from './exercises.js';
 import { exercisePoses } from './exercise-poses.js';
 import { measurementPoints, timedActivityByDay, valueScale } from './progress-charts.js';
@@ -93,9 +94,14 @@ test('worker caches the local app shell and serves a GitHub Pages project path o
     async match(url) { return files.get(url); },
   };
   const deleted = [];
+  let clients = [{ id: 'one', url: scope }, { id: 'two', url: scope }];
+  let skippedWaiting = false;
+  const messages = [];
   runInNewContext(await readFile(new URL('./sw.js', import.meta.url), 'utf8'), {
     self: {
       registration: { scope },
+      clients: { matchAll: async () => clients },
+      skipWaiting: async () => { skippedWaiting = true; },
       addEventListener(name, callback) { listeners[name] = callback; },
     },
     caches: {
@@ -112,6 +118,17 @@ test('worker caches the local app shell and serves a GitHub Pages project path o
   listeners.activate({ waitUntil(promise) { task = promise; } });
   await task;
   assert.deepEqual(deleted, ['stretch-app:' + scope + ':v0']);
+  const apply = () => listeners.message({ data: { type: 'APPLY_UPDATE' },
+    source: { id: 'one', postMessage: value => messages.push(value.type) },
+    waitUntil(promise) { task = promise; } });
+  apply();
+  await task;
+  assert.equal(skippedWaiting, false);
+  assert.deepEqual(messages, ['UPDATE_BLOCKED']);
+  clients = [{ id: 'one', url: scope }, { id: 'unrelated', url: 'https://example.github.io/other/' }];
+  apply();
+  await task;
+  assert.equal(skippedWaiting, true);
   function offline(url, mode) {
     let response;
     listeners.fetch({
@@ -121,7 +138,7 @@ test('worker caches the local app shell and serves a GitHub Pages project path o
     return response;
   }
   assert.match(String(await offline(scope + '?from=home', 'navigate')), /<title>Move<\/title>/);
-  for (const file of ['app.js', 'routines.js', 'timer.js', 'poses.js', 'library.js', 'fitness.js', 'fitness-data.js', 'exercises.js', 'exercise-poses.js', 'progress-charts.js', 'style.css']) {
+  for (const file of ['app.js', 'i18n.js', 'routines.js', 'timer.js', 'poses.js', 'library.js', 'fitness.js', 'fitness-data.js', 'exercises.js', 'exercise-poses.js', 'progress-charts.js', 'style.css']) {
     assert.ok((await offline(scope + file, 'same-origin')).length);
   }
   const manifest = JSON.parse(await offline(scope + 'manifest.webmanifest'));
@@ -157,6 +174,7 @@ test('fitness backup round trips and merges without duplicating activity or over
     entries: [
       { id: 'set-1', date, movement: 'floorPress', sets: 3, reps: 8, kg: 8.5 },
       { id: 'ride-1', date, movement: 'cycling', seconds: 900 },
+      { id: 'football-1', date, movement: 'football', seconds: 900 },
       { id: 'weight-1', date, movement: 'bodyweight', kg: 76.2 },
     ],
     routines: [{ id: 'routine-1', name: 'Evening', items: ['pushup', 'stretch-reach', 'stretch-frontPlank'] }],
@@ -175,6 +193,38 @@ test('fitness backup round trips and merges without duplicating activity or over
   assert.equal(new Set(movements.map(movement => movement.id)).size, movements.length);
 });
 
+test('weight editing and backup import keep one active weigh-in per day and preserve conflicts', () => {
+  const day = '2026-12-10';
+  const later = '2026-12-11';
+  const weight = (id, day, time, kg) => ({ id, day, time, kg, movement: 'bodyweight', date: new Date(day + 'T' + time).toISOString() });
+  const early = weight('early', day, '08:00', 76.2);
+  const late = weight('late', day, '19:30', 76.5);
+  const next = weight('next', later, '11:00', 76.4);
+  const legacy = { ...early };
+  delete legacy.day;
+  delete legacy.time;
+  const data = readBackup({ version: 1, entries: [legacy, late, next], routines: [] });
+  assert.equal(data.entries.length, 3);
+  assert.equal(activeWeight(data.entries, day).id, 'late');
+  assert.equal(data.entries.find(entry => entry.id === 'early').inactive, true);
+  const update = weight('new', day, '22:30', 76.35);
+  assert.equal(saveWeight(data, update).conflict.id, 'late');
+  const updated = saveWeight(data, update, { replaceId: 'late' }).data;
+  assert.equal(updated.entries.length, 3);
+  assert.equal(activeWeight(updated.entries, day).kg, 76.35);
+  const moved = weight('late', later, '07:45', 76.35);
+  assert.equal(saveWeight(updated, moved, { editId: 'late' }).conflict.id, 'next');
+  const resolved = saveWeight(updated, moved, { editId: 'late', replaceId: 'next' }).data;
+  assert.equal(activeWeight(resolved.entries, later).id, 'late');
+  assert.equal(resolved.entries.find(entry => entry.id === 'next').inactive, true);
+  assert.equal(activeWeight(resolved.entries, day), undefined);
+  const incoming = readBackup({ version: 1, entries: [weight('imported', later, '23:30', 76.9)], routines: [] });
+  const merged = readBackup(mergeBackup(resolved, incoming));
+  assert.equal(activeWeight(merged.entries, later).id, 'late');
+  assert.equal(merged.entries.find(entry => entry.id === 'imported').inactive, true);
+  assert.equal(merged.entries.length, 4);
+});
+
 test('fitness controls handle activity, steps, preset undo, a mixed routine, and session swaps', async () => {
   const html = await readFile(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => [id, makeNode()]));
@@ -183,6 +233,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   let id = 0;
   let time = 0;
   let tick;
+  let confirmDelete = false;
   class TestDate extends Date {
     static now() { return time; }
   }
@@ -197,6 +248,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
       close() { this.open = false; this.events.close?.(); },
       reset() {},
       checkValidity() { return true; },
+      reportValidity() { return true; },
     };
   }
   const get = name => {
@@ -205,17 +257,28 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   };
   const model = await readFile(new URL('./fitness.js', import.meta.url), 'utf8');
   const plotted = [];
+  let visiblePresets;
   const { initFitness } = runInNewContext(model.replace(/^import .*;$/gm, '').replace('export function', 'function')
     + '\n({ initFitness });', {
-    movements, readBackup, mergeBackup, activityTypes, presetTypes, localDay, addActivity,
-    createTimer: steps => createTimer(steps, () => time), exercisePoses, drawPose() {}, holdSteps, sideCue, swapGroups,
+    t, locale, movementName, movementCue, tagsLabel, movements, readBackup, mergeBackup, activityTypes, activityLabels, presetTypes, localDay, localTime, activeWeight, saveWeight, addActivity, makeRoutineShare, importRoutineShare,
+    createTimer: steps => createTimer(steps, () => time), exercisePoses, drawPose() {}, holdSteps, sideCue, swapGroups, routines, buildRoutine,
     measurementPoints, timedActivityByDay, drawProgressChart(canvas, points, options) { plotted.push({ points, options }); },
     document: { getElementById: get, createElement: makeNode, querySelectorAll: () => [], addEventListener() {} },
-    Date: TestDate, window: { addEventListener() {} }, setInterval(callback) { tick = callback; }, crypto: { randomUUID: () => String(++id) },
+    Date: TestDate, window: { addEventListener() {}, confirm: () => confirmDelete },
+    setInterval(callback) { tick = callback; }, crypto: { randomUUID: () => String(++id) },
     localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
     Option: function (label, value) { Object.assign(this, { label, value }); },
   });
-  const fitness = initFitness({ show: screen => { latestScreen = screen; }, unlockAudio() {}, playChime() {} });
+  const fitness = initFitness({
+    show: screen => { latestScreen = screen; }, unlockAudio() {}, playChime() {},
+    renderPresets: presets => { visiblePresets = presets; },
+  });
+  assert.equal(fitness.needsSetup(), true);
+  fitness.finishSetup();
+  assert.equal(fitness.needsSetup(), false);
+  get('profile-name').value = 'Sample profile';
+  get('profile-form').onsubmit({ preventDefault() {} });
+  assert.equal(readBackup(JSON.parse(storage.get('stretch-fitness-v1'))).profile.name, 'Sample profile');
   get('browse-fitness').events.click();
   assert.equal(latestScreen, 'fitness');
   assert.ok(get('exercise-list').children.some(row => /Push-up/.test(row.textContent)));
@@ -226,7 +289,10 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   }
   const event = { preventDefault() {}, target: { reset() {} } };
   get('routine-form').onsubmit(event);
-  get('custom-list').children[0].children[2].children[0].events.click();
+  get('custom-list').children[0].events.click();
+  assert.equal(get('fitness-routine').hidden, false);
+  assert.equal(get('saved-routine-duration-note').hidden, true);
+  get('saved-routine-start').onclick();
   assert.equal(get('exercise-title').textContent, 'Push-up');
   assert.equal(get('exercise-pose-label-1').textContent, 'Lowered');
   assert.equal(get('exercise-pose-label-2').textContent, 'Raised');
@@ -254,19 +320,63 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   tick();
   get('exercise-form').onsubmit(event);
   assert.equal(get('exercise-card').open, false);
-  get('manual-cycling').onclick();
+  assert.equal(get('fitness-complete').hidden, false);
+  assert.equal(get('fitness-title').textContent, 'Routine complete');
+  assert.equal(get('routine-summary-name').textContent, 'Morning');
+  assert.equal(get('routine-summary-time').textContent, '1:05');
+  assert.equal(get('routine-summary-count').textContent, '2 movements logged');
+  assert.equal(get('routine-summary-items').children[0].children[0].textContent, 'Knee push-up');
+  assert.equal(get('routine-summary-items').children[0].children[1].textContent, '2 sets × 10 reps');
+  assert.equal(get('routine-summary-items').children[1].children[1].textContent, '1:00 · Both sides');
+  get('routine-summary-done').onclick();
+  assert.equal(latestScreen, 'home');
+  get('strength-routines').children[0].events.click();
+  get('saved-routine-start').onclick();
+  get('exercise-skip').onclick();
+  get('exercise-skip').onclick();
+  assert.equal(get('fitness-title').textContent, 'Routine finished');
+  assert.equal(get('routine-summary-count').textContent, '0 movements logged · 2 skipped');
+  assert.equal(get('routine-summary-items').children.length, 0);
+  get('routine-summary-done').onclick();
+  get('strength-routines').children[0].events.click();
+  get('saved-routine-start').onclick();
+  get('exercise-close').onclick();
+  assert.equal(get('fitness-complete').hidden, true);
+  assert.equal(get('fitness-routine').hidden, false);
+  get('quick-activity').onclick();
+  get('activity-label').value = 'Cycling';
+  get('activity-distance').value = '12.4';
   get('activity-minutes').value = '15';
   get('activity-form').onsubmit(event);
   get('activity-form').onsubmit(event);
+  get('quick-weight').onclick();
+  assert.equal(get('fitness-weight').hidden, false);
+  get('history-weight').onclick();
+  assert.equal(get('weight-date').value, localDay());
   get('bodyweight-value').value = '76.2';
   get('bodyweight-form').onsubmit(event);
   const saved = readBackup(JSON.parse(storage.get('stretch-fitness-v1')));
-  assert.deepEqual(saved.entries.map(entry => entry.movement), ['kneePushup', 'stretch-side', 'cycling', 'bodyweight']);
+  assert.deepEqual(saved.entries.map(entry => entry.movement), ['kneePushup', 'stretch-side', 'other', 'bodyweight']);
   assert.deepEqual(saved.routines[0].items, ['pushup', 'stretch-side']);
   assert.equal(saved.entries[1].side, 'Both');
   assert.equal(saved.entries[1].seconds, 60);
   assert.equal(saved.entries[2].seconds, 900);
+  assert.equal(saved.entries[2].distance, 12.4);
   assert.equal(saved.entries[3].kg, 76.2);
+  assert.equal(get('history-weight').textContent, "Edit today's weight");
+  assert.equal(get('today-goal-meter').max, 30);
+  get('weight-other-date').onclick();
+  get('bodyweight-value').value = '76.3';
+  get('bodyweight-form').onsubmit(event);
+  assert.equal(get('weight-resolve').textContent, 'Update existing entry');
+  get('weight-resolve').onclick();
+  assert.equal(get('today-weight').textContent, '76.3 kg');
+  assert.equal(get('weight-history').children.length, 1);
+  get('goal-minutes').value = '45';
+  get('goal-form').onsubmit(event);
+  assert.equal(get('today-goal-meter').max, 45);
+  get('disable-goal').onclick();
+  assert.equal(get('today-goal-meter').hidden, true);
   assert.ok(plotted.some(chart => chart.options.trend && chart.points[0].value === 76.2));
   assert.ok(plotted.some(chart => chart.options.daily && chart.points[0].value === 16));
   get('exercise-list').children.find(row => /^Knee push-up/.test(row.textContent)).events.click();
@@ -275,7 +385,8 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('quick-activity').onclick();
   assert.equal(get('activity-date').value, localDay());
   get('activity-date').value = '2026-01-19';
-  get('activity-type').value = 'football';
+  assert.ok(get('activity-suggestions').children.some(item => item.value === 'Cycling'));
+  get('activity-label').value = 'Paddleboarding';
   get('activity-minutes').value = '';
   get('activity-note').value = 'With friends';
   get('activity-form').onsubmit(event);
@@ -292,10 +403,11 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   const updated = () => readBackup(JSON.parse(storage.get('stretch-fitness-v1')));
   assert.deepEqual(updated().steps, { [localDay()]: 8100 });
   assert.equal(updated().entries.filter(entry => entry.movement === 'preset-5').length, 1);
-  const football = updated().entries.find(entry => entry.movement === 'football');
-  assert.equal(football.day, '2026-01-19');
-  assert.equal(football.note, 'With friends');
-  assert.equal(football.seconds, undefined);
+  const other = updated().entries.find(entry => entry.activityLabel === 'Paddleboarding');
+  assert.equal(other.day, '2026-01-19');
+  assert.equal(other.note, 'With friends');
+  assert.equal(other.activityLabel, 'Paddleboarding');
+  assert.equal(other.seconds, undefined);
   get('undo-preset').onclick();
   assert.equal(updated().entries.some(entry => entry.movement === 'preset-5'), false);
   for (const side of ['Left', 'Right']) {
@@ -314,12 +426,140 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
     assert.equal(updated().entries.at(-1).seconds, 10);
   }
   get('ride-toggle').onclick();
-  time += 15000;
+  time += 15321;
+  tick();
+  assert.equal(get('ride-time').textContent, '0:15.321');
   get('ride-save').onclick();
-  get('ride-save').onclick();
-  assert.deepEqual(updated().entries.filter(entry => entry.movement === 'cycling').map(entry => entry.seconds), [900, 15]);
+  get('activity-label').value = 'Cycling';
+  get('activity-form').onsubmit(event);
+  get('activity-form').onsubmit(event);
+  assert.deepEqual(updated().entries.filter(entry => entry.activityLabel === 'Cycling').map(entry => entry.seconds), [900, 15]);
+  get('ride-toggle').onclick();
+  time += 2345;
+  get('ride-reset').onclick();
+  assert.equal(get('ride-time').textContent, '0:00.000');
+  get('nav-history').onclick();
+  assert.equal(get('fitness-history').hidden, false);
+  const remove = get('weight-history').children[0].children[3].children[1];
+  remove.events.click();
+  assert.equal(get('weight-history').children.length, 1);
+  confirmDelete = true;
+  remove.events.click();
+  assert.equal(get('weight-history').children.length, 0);
+  get('nav-progress').onclick();
+  assert.equal(get('fitness-progress').hidden, false);
+  get('progress-filter').value = 'cycling';
+  get('progress-filter').onchange();
+  assert.ok(get('history-progress').children.some(chart => chart.children[0]?.textContent === 'Distance per ride (km)'));
+  get('quick-cardio').onclick();
+  assert.equal(get('fitness-cardio').hidden, false);
+  get('quick-activity').onclick();
+  get('activity-label').value = 'Walk';
+  get('activity-distance').value = '3.2';
+  get('activity-minutes').value = '35';
+  get('activity-form').onsubmit(event);
+  assert.equal(updated().entries.find(entry => entry.activityLabel === 'Walk').distance, 3.2);
+  assert.ok(get('cardio-log').children.some(row => row.children[1]?.textContent.includes('12.4 km')));
+  const cyclingRow = get('cardio-log').children.find(row => row.children[1]?.textContent.includes('12.4 km'));
+  cyclingRow.children.at(-1).children[0].events.click();
+  get('activity-label').value = 'Cycling';
+  get('activity-minutes').value = '20';
+  get('activity-time').value = '08:30';
+  get('activity-form').onsubmit(event);
+  assert.equal(updated().entries.find(entry => entry.distance === 12.4).seconds, 1200);
+  assert.equal(updated().entries.find(entry => entry.distance === 12.4).time, '08:30');
+  assert.equal(updated().entries.filter(entry => entry.distance === 12.4).length, 1);
+  const walkingRow = get('cardio-log').children.find(row => row.children[0]?.textContent === 'Walk');
+  walkingRow.children.at(-1).children[1].events.click();
+  assert.equal(updated().entries.some(entry => entry.activityLabel === 'Walk'), false);
+  get('quick-activity').onclick();
+  assert.equal(get('activity-suggestions').children.filter(item => item.value === 'Cycling').length, 1);
+  get('close-activity').onclick();
+  get('strength-library').onclick();
+  get('create-exercise').onclick();
+  get('custom-exercise-name').value = 'Sample band move';
+  get('custom-exercise-area').value = 'Arms, shoulders';
+  get('custom-exercise-equipment').value = 'Resistance band';
+  get('custom-exercise-mode').value = 'reps';
+  get('custom-exercise-cue').value = 'Sample instruction';
+  get('custom-exercise-form').onsubmit(event);
+  const custom = updated().customExercises[0];
+  assert.ok(custom.id.startsWith('custom-'));
+  get('exercise-list').children.find(row => row.textContent.includes('Sample band move')).events.click();
+  assert.equal(get('exercise-diagrams').hidden, true);
+  get('exercise-note').value = 'Sample setup';
+  get('exercise-note-save').onclick();
+  assert.equal(updated().setupNotes[custom.id], 'Sample setup');
+  get('exercise-sets').value = '2';
+  get('exercise-reps').value = '10';
+  get('exercise-form').onsubmit(event);
+  assert.ok(updated().entries.some(entry => entry.movement === custom.id));
+  get('exercise-list').children.find(row => row.textContent.includes('Sample band move')).events.click();
+  assert.equal(get('exercise-note').value, 'Sample setup');
+  get('edit-exercise').onclick();
+  get('custom-exercise-name').value = 'Renamed band move';
+  get('custom-exercise-form').onsubmit(event);
+  assert.equal(updated().customExercises[0].id, custom.id);
+  get('exercise-list').children.find(row => row.textContent.includes('Renamed band move')).events.click();
+  get('archive-exercise').onclick();
+  assert.equal(updated().customExercises[0].archived, true);
+  assert.ok(updated().entries.some(entry => entry.movement === custom.id));
+  assert.ok(!get('exercise-list').children.some(row => row.textContent.includes('Renamed band move')));
+  get('stretch-custom').onclick();
+  assert.equal(get('fitness-custom').hidden, false);
+  get('custom-name').value = 'Evening stretch';
+  get('custom-movement').value = 'stretch-side';
+  get('custom-add').onclick();
+  get('routine-form').onsubmit(event);
+  assert.ok(get('stretch-routines').children.some(row => row.children[0].textContent === 'Evening stretch'));
+  assert.ok(!get('strength-routines').children.some(row => row.children[0].textContent === 'Evening stretch'));
+  const stretchRow = get('stretch-routines').children[0];
+  assert.equal(stretchRow.className, 'preset');
+  assert.match(stretchRow.children[1].textContent, /min$/);
+  fitness.editPreset(routines[0]);
+  get('custom-name').value = 'Morning mobility';
+  get('custom-movement').value = 'stretch-anklePumps';
+  get('custom-add').onclick();
+  get('routine-form').onsubmit(event);
+  const preset = visiblePresets[0];
+  assert.equal(preset.name, 'Morning mobility');
+  assert.equal(preset.steps.reduce((sum, step) => sum + step.seconds, 0), 335);
+  assert.equal(updated().presets['5'].sequence.at(-1)[0], 'anklePumps');
+  assert.equal(routines[0].name, 'Wake Up');
+  assert.ok(html.indexOf('id="main-nav"') < html.indexOf('<main>'));
+  assert.ok(!html.includes('id="bottom-nav"'));
+  assert.match(html.split('id="options-card"')[1], /id="backup-download"[\s\S]*id="backup-upload"/);
+  get('ride-name').value = 'Sample walk';
+  get('ride-toggle').onclick();
+  time += 60000;
+  initFitness({ show() {}, unlockAudio() {}, playChime() {} });
+  assert.equal(get('ride-name').value, 'Sample walk');
+  assert.equal(get('ride-time').textContent, '1:00.000');
+  get('ride-reset').onclick();
+  const priorData = updated();
+  const { profile, ...legacyUser } = priorData;
+  storage.set('stretch-fitness-v1', JSON.stringify(legacyUser));
+  const migrated = initFitness({ show() {}, unlockAudio() {}, playChime() {} });
+  assert.equal(migrated.needsSetup(), true);
+  migrated.finishSetup();
+  assert.deepEqual(updated().entries, priorData.entries);
+  assert.deepEqual(updated().routines, priorData.routines);
+  assert.deepEqual(updated().steps, priorData.steps);
+  get('browse-fitness').events.click();
+  get('strength-routines').children[0].events.click();
+  get('saved-routine-start').onclick();
+  get('exercise-sets').value = '1';
+  get('exercise-reps').value = '20';
+  time += 45000;
+  get('exercise-form').onsubmit(event);
+  get('exercise-skip').onclick();
+  assert.equal(get('routine-summary-time').textContent, '0:45');
+  assert.equal(get('routine-summary-count').textContent, '1 movement logged · 1 skipped');
+  assert.equal(get('routine-summary-items').children[0].children[1].textContent, '1 set × 20 reps');
+  get('exercise-form').onsubmit(event);
+  assert.equal(updated().entries.length, priorData.entries.length + 1);
 });
-
+ 
 test('progress charts keep irregular measurement dates and group timed activity by local day', () => {
   const entries = [
     { date: new Date(2026, 11, 18, 8).toISOString(), kg: 76.2, seconds: 900 },
@@ -340,6 +580,7 @@ test('progress charts keep irregular measurement dates and group timed activity 
 test('every rep-based exercise has distinct endpoints and holds have one frame', () => {
   for (const exercise of exercises) {
     const poses = exercisePoses[exercise.id];
+    if (exercise.illustrated === false) { assert.equal(poses, undefined); assert.ok(exercise.cue); continue; }
     assert.equal(poses.length, exercise.mode === 'reps' ? 2 : 1, exercise.name);
     if (poses.length === 2) assert.notDeepEqual(poses[0][1].joints, poses[1][1].joints, exercise.name);
   }
@@ -383,7 +624,7 @@ test('theme, color scheme and chime controls restore and save their preferences'
   }
   const app = await readFile(new URL('./app.js', import.meta.url), 'utf8');
   runInNewContext(app.replace(/^import .*;$/gm, ''), {
-    routines, areas, stretchesFor, holdSteps, sideCue,
+    t, locale, movementName, movementCue, translateStatic, languagePreference, routines, areas, stretchesFor, holdSteps, sideCue,
     initFitness: () => ({ renderToday() {}, redrawCharts() {}, logPreset: (...entry) => completed.push(entry) }),
     createTimer: steps => createTimer(steps, () => time), drawPose() {},
     crypto: { randomUUID: () => String(++sessionId) },
@@ -406,6 +647,15 @@ test('theme, color scheme and chime controls restore and save their preferences'
   assert.equal(byId('theme').attributes['aria-pressed'], 'false');
   assert.equal(byId('sound').textContent, 'Chime off');
   assert.equal(storage.get('stretch-chime'), 'off');
+  for (const scheme of ['navy', 'plum', 'slate', 'red', 'yellow', 'green', 'orange', 'brown']) {
+    byId('scheme').handlers.change({ target: { value: scheme } });
+    assert.equal(root.dataset.scheme, scheme);
+    assert.equal(storage.get('stretch-scheme'), scheme);
+    byId('theme').handlers.click();
+    assert.equal(root.dataset.theme, 'dark');
+    byId('theme').handlers.click();
+    assert.equal(root.dataset.theme, 'light');
+  }
   byId('scheme').handlers.change({ target: { value: 'plum' } });
   assert.equal(root.dataset.scheme, 'plum');
   assert.equal(root.dataset.theme, 'light');
@@ -453,4 +703,84 @@ test('theme, color scheme and chime controls restore and save their preferences'
   tick();
   tick();
   assert.deepEqual(completed, [['2', 5, 300]]);
+  assert.equal(byId('finished-time').textContent, '5:00');
+  assert.equal(byId('finished-holds').children.length, routines[0].holds.length);
+  byId('presets').children[0].handlers.click();
+  byId('start').handlers.click();
+  byId('skip').handlers.click();
+  time += 270000;
+  tick();
+  assert.equal(byId('finished-time').textContent, '4:30');
+  assert.equal(byId('finished-holds').children.length, routines[0].holds.length - 1);
+  assert.deepEqual(completed, [['2', 5, 300], ['3', 5, 270]]);
+});
+
+
+test('portable routine excludes personal data and gives independent IDs to imported definitions', () => {
+  const definition = { id: 'custom-bands', name: 'Band movement', type: 'strength', area: 'Core', equipment: 'Resistance band',
+    mode: 'reps', weighted: false, cue: 'Controlled movement' };
+  const routine = { id: 'original', name: 'Workout', type: 'strength', items: ['pushup', definition.id], plan: [{ sets: 2 }, { sets: 3 }],
+    personalNote: 'secret', kg: 22, reps: 15 };
+  const file = makeRoutineShare(routine, [definition, { ...definition, id: 'custom-unused' }]);
+  assert.deepEqual(Object.keys(file), ['format', 'version', 'routine', 'exercises']);
+  assert.equal(file.exercises.length, 1);
+  assert.equal(JSON.stringify(file).includes('secret'), false);
+  assert.equal(JSON.stringify(file).includes('"kg"'), false);
+  assert.equal(JSON.stringify(file).includes('"reps":15'), false);
+  let id = 0;
+  const copy = importRoutineShare(file, () => 'copy-' + ++id);
+  assert.notEqual(copy.routine.id, routine.id);
+  assert.equal(copy.routine.items[0], 'pushup');
+  assert.notEqual(copy.exercises[0].id, definition.id);
+  assert.equal(copy.routine.items[1], copy.exercises[0].id);
+  assert.deepEqual(copy.routine.plan, routine.plan);
+  assert.throws(() => importRoutineShare({ ...file, version: 99 }, () => 'id'), /routine file/);
+  assert.throws(() => importRoutineShare({ ...file, exercises: [] }, () => 'id'), /invalid routine/);
+});
+
+test('extended backup keeps user-defined exercises, archived history, notes and preferences', () => {
+  const definition = { id: 'custom-one', name: 'My move', type: 'strength', area: 'Core', equipment: 'Bodyweight',
+    mode: 'seconds', weighted: false, cue: '', archived: true };
+  const data = readBackup({ version: 1, entries: [{ id: 'old-log', date: '2026-01-01T10:00:00Z', movement: definition.id, seconds: 30 }],
+    routines: [{ id: 'routine', name: 'My routine', items: [definition.id], plan: [{ seconds: 30 }] }],
+    profile: { name: 'Test', setup: true }, preferences: { language: 'fr', theme: 'dark', scheme: 'slate' },
+    customExercises: [definition], setupNotes: { [definition.id]: 'Setup' } });
+  assert.equal(data.entries[0].movement, definition.id);
+  assert.equal(data.customExercises[0].archived, true);
+  assert.equal(data.setupNotes[definition.id], 'Setup');
+  assert.equal(data.preferences.language, 'fr');
+  const merged = mergeBackup(data, { ...data, profile: { name: 'Another', setup: true }, setupNotes: { [definition.id]: 'Other note' } });
+  assert.equal(merged.profile.name, 'Test');
+  assert.equal(merged.setupNotes[definition.id], 'Setup');
+  assert.equal(merged.entries.length, 1);
+  assert.throws(() => readBackup({ ...data, setupNotes: { unknown: 'note' } }), /Invalid exercise setup notes/);
+});
+
+test('French catalog covers every built-in movement and preserves custom content', async () => {
+  const original = globalThis.localStorage;
+  try {
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => 'fr' } });
+    const french = await import('./i18n.js?test-french');
+    assert.equal(french.locale, 'fr-FR');
+    assert.equal(french.t('Home'), 'Accueil');
+    assert.deepEqual(french.missingMovementTranslations(), []);
+    assert.equal(french.movementName(exercises.find(item => item.id === 'pushup')), 'Pompes');
+    assert.equal(french.movementName({ id: 'custom-example', name: 'Home' }), 'Home');
+    assert.equal(french.movementCue({ id: 'custom-example' }, '', 'My cue'), 'My cue');
+    assert.equal(french.resolveLanguage('device', 'fr-CA'), 'fr');
+    assert.equal(french.resolveLanguage('device', 'en-GB'), 'en');
+    assert.equal(french.resolveLanguage('en', 'fr-FR'), 'en');
+  } finally { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: original }); }
+});
+
+test('daily, weekly and monthly activity buckets count each timed record once', () => {
+  const entries = [
+    { day: '2026-01-01', seconds: 600 }, { day: '2026-01-02', seconds: 1200 },
+    { day: '2026-01-05', seconds: 900 }, { day: '2026-02-01', seconds: undefined },
+    { day: '2026-02-01', seconds: 300 },
+  ];
+  for (const period of ['day', 'week', 'month']) {
+    assert.equal(timedActivityByDay(entries, period).reduce((sum, point) => sum + point.value, 0), 50);
+  }
+  assert.deepEqual(timedActivityByDay(entries, 'month').map(point => point.value), [45, 5]);
 });

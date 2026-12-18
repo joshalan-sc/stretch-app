@@ -231,6 +231,12 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .fitness-list { display: grid; gap: .45rem; padding: 0; list-style: none; }
 .fitness-list > li, .fitness-list > article { padding: .6rem; border: 1px solid var(--line); border-radius: .75rem; }
 .fitness-list p { margin: .25rem 0 0; }
+.routine-summary { padding: 1rem; margin-block: .75rem 1rem; }
+.routine-summary h2 { margin: 0; overflow-wrap: anywhere; }
+.routine-summary-time { display: grid; gap: .25rem; margin-block: 1rem; }
+.routine-summary-time strong { font-size: clamp(2rem, 8vw, 3rem); font-variant-numeric: tabular-nums; }
+#routine-summary-heading { font-size: 1.15rem; }
+#routine-summary-items strong { overflow-wrap: anywhere; }
 .cardio-stopwatch { padding: .85rem 1rem; text-align: center; }
 .cardio-stopwatch .fitness-nav { justify-content: center; }
 #ride-time { font-size: clamp(1.65rem, 9vw, 3.2rem); font-variant-numeric: tabular-nums; font-weight: 750; }
@@ -302,3 +308,26 @@ progress { display: block; width: 100%; height: .4rem; margin: .7rem 0 1.1rem; a
 .clock { font-size: clamp(3.2rem, 14vw, 5rem); font-variant-numeric: tabular-nums; font-weight: 750; line-height: 1; letter-spacing: -.06em; }
 #next { margin: .6rem 0 .9rem; }
 .actions { display: grid; grid-template-columns: 2fr 1fr; gap: .65rem; }
+
+textarea {
+  display: block;
+  width: 100%;
+  min-height: 3rem;
+  padding: .65rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  resize: vertical;
+}
+#exercise-note-display, #session-setup-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+#update-notice { color: var(--accent); font-weight: 650; }
+
+.exercise-card input[type="checkbox"] { display: inline-block; width: auto; min-height: auto; margin: .4rem; }
+.exercise-card label:has(input[type="checkbox"]) { display: flex; align-items: center; gap: .35rem; }
+#routine-import-status:empty, #profile-status:empty, #language-status:empty, #update-status:empty { display: none; }
+
+#main-nav button { overflow-wrap: anywhere; }
+#ride-name { text-align: left; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }

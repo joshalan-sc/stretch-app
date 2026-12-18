@@ -3,6 +3,9 @@ import { createTimer } from './timer.js';
 import { drawPose } from './poses.js';
 import { areas, stretchesFor } from './library.js';
 import { initFitness } from './fitness.js';
+import { t, movementName, movementCue, translateStatic, languagePreference } from './i18n.js';
+
+translateStatic(document);
 
 const byId = id => document.getElementById(id);
 const screens = ['home', 'stretch', 'library', 'preview', 'session', 'finished', 'fitness'];
@@ -17,13 +20,13 @@ const schemeColors = {
   brown: ['#f7f1ea', '#251e19'],
 };
 const figure = byId('figure');
-const displayName = step => step.side ? step.name + ' · ' + step.side : step.name;
+const displayName = step => movementName(step) + (step.side ? ' · ' + t(step.side) : '');
 const routineSeconds = routine => routine.steps.reduce((sum, step) => sum + step.seconds, 0);
 const routineDuration = routine => {
   const seconds = routineSeconds(routine);
-  return Math.floor(seconds / 60) + ' min' + (seconds % 60 ? ' ' + seconds % 60 + ' sec' : '');
+  return Math.floor(seconds / 60) + ' min' + (seconds % 60 ? ' ' + seconds % 60 + ' ' + t('sec') : '');
 };
-const routineName = routine => routine.name + ' · ' + routineDuration(routine);
+const routineName = routine => (routine.edited && !routine.defaultName ? routine.name : t(routine.name)) + ' · ' + routineDuration(routine);
 let selected;
 let session;
 let holdTimer;
@@ -61,7 +64,7 @@ function paintTheme() {
 }
 
 function paintSound() {
-  byId('sound').textContent = chime ? 'Chime on' : 'Chime off';
+  byId('sound').textContent = t(chime ? 'Chime on' : 'Chime off');
   byId('sound').setAttribute('aria-pressed', chime);
 }
 
@@ -128,8 +131,8 @@ function show(screen, focusId, navigation = screen) {
 
 function openPreview(routine) {
   selected = routine;
-  byId('preview-title').textContent = routine.name;
-  byId('preview-time').textContent = routineDuration(routine) + ' · includes changeovers';
+  byId('preview-title').textContent = routine.edited && !routine.defaultName ? routine.name : t(routine.name);
+  byId('preview-time').textContent = routineDuration(routine) + ' · ' + t('includes changeovers');
   const sections = [];
   let list;
   let position;
@@ -139,12 +142,12 @@ function openPreview(routine) {
       position = hold.position;
       const section = document.createElement('section');
       const heading = document.createElement('h2');
-      heading.textContent = position === 'standing' ? 'Standing' : 'Lying down';
+      heading.textContent = t(position === 'standing' ? 'Standing' : 'Lying down');
       list = document.createElement('ul');
       section.append(heading, list);
       sections.push(section);
     }
-    const duration = hold.seconds + (hold.side ? ' sec per side' : ' sec');
+    const duration = hold.seconds + ' ' + t(hold.side ? 'sec per side' : 'sec');
     list.append(stretchRow(hold, duration));
   }
   byId('sequence').replaceChildren(...sections);
@@ -159,9 +162,9 @@ function stretchRow(hold, detail, fromLibrary = false) {
   const description = document.createElement('span');
   description.textContent = detail;
   const arrow = document.createElement('span');
-  arrow.textContent = '→';
+  arrow.textContent = t('→');
   arrow.setAttribute('aria-hidden', 'true');
-  button.append(hold.name, description, arrow);
+  button.append(movementName(hold), description, arrow);
   button.addEventListener('click', () => openStretchCard(hold, detail, fromLibrary));
   row.append(button);
   return row;
@@ -169,25 +172,27 @@ function stretchRow(hold, detail, fromLibrary = false) {
 
 function renderLibrary() {
   const entries = stretchesFor(byId('library-type').value);
-  byId('library-count').textContent = entries.length + (entries.length === 1 ? ' movement' : ' movements');
+  byId('library-count').textContent = entries.length + ' ' + t(entries.length === 1 ? 'movement' : 'movements');
   byId('library-list').replaceChildren(...entries.map(hold => {
     const position = { lying: 'Lying down', standing: 'Standing', floor: 'On the floor' }[hold.position];
-    const detail = hold.type === 'Stretch' ? position : hold.type + ' · ' + position;
+    const detail = hold.type === 'Stretch' ? t(position) : t(hold.type) + ' · ' + t(position);
     return stretchRow(hold, detail, true);
   }));
 }
 
 function openStretchCard(hold, detail, fromLibrary) {
   inspectedStretch = hold;
+  byId('stretch-note').value = fitness?.setupNote?.('stretch-' + hold.pose) ?? '';
+  byId('stretch-note-status').textContent = '';
   librarySteps = undefined;
-  byId('stretch-title').textContent = hold.name;
-  byId('stretch-duration').textContent = !fromLibrary && hold.side ? detail + ' · Left side shown' : detail;
-  byId('close-stretch').textContent = fromLibrary ? 'Back to library' : 'Back to routine';
+  byId('stretch-title').textContent = movementName(hold);
+  byId('stretch-duration').textContent = !fromLibrary && hold.side ? detail + ' · ' + t('Left side shown') : detail;
+  byId('close-stretch').textContent = t(fromLibrary ? 'Back to library' : 'Back to routine');
   byId('close-stretch').classList.toggle('primary', !fromLibrary);
   byId('library-timer').hidden = !fromLibrary;
   byId('hold-side-label').hidden = !hold.side;
   byId('hold-side-phase').hidden = !hold.side;
-  byId('hold-duration-label').textContent = hold.side ? 'Duration per side' : 'Duration';
+  byId('hold-duration-label').textContent = t(hold.side ? 'Duration per side' : 'Duration');
   if (fromLibrary) {
     byId('hold-duration').value = '30';
     byId('hold-side').value = 'Both';
@@ -200,7 +205,7 @@ function openStretchCard(hold, detail, fromLibrary) {
 function paintLibrarySide(side) {
   const chosen = byId('library-timer').hidden ? '' : byId('hold-side').value;
   const shown = inspectedStretch.side ? (side || (chosen === 'Right' ? 'Right' : 'Left')) : '';
-  byId('stretch-cue').textContent = sideCue(inspectedStretch.cue, shown);
+  byId('stretch-cue').textContent = movementCue(inspectedStretch, shown, sideCue(inspectedStretch.cue, shown));
   paintPose({ ...inspectedStretch, side: shown }, byId('stretch-figure'));
 }
 
@@ -230,11 +235,11 @@ function renderHold(withChime = false) {
   lastHoldSecond = seconds;
   const countdown = formatTime(seconds);
   if (byId('hold-countdown').textContent !== countdown) byId('hold-countdown').textContent = countdown;
-  const status = finished ? 'Timer complete' : holdTimer && !holdRunning ? 'Paused' : '';
+  const status = t(finished ? 'Timer complete' : holdTimer && !holdRunning ? 'Paused' : '');
   if (byId('hold-status').textContent !== status) byId('hold-status').textContent = status;
-  const phase = step?.name ?? (step?.side ? step.side + ' side' : '');
+  const phase = t(step?.name ?? (step?.side ? step.side + ' side' : ''));
   if (byId('hold-side-phase').textContent !== phase) byId('hold-side-phase').textContent = phase;
-  byId('hold-toggle').textContent = finished ? 'Start again' : holdRunning ? 'Pause' : holdTimer ? 'Resume' : 'Start timer';
+  byId('hold-toggle').textContent = t(finished ? 'Start again' : holdRunning ? 'Pause' : holdTimer ? 'Resume' : 'Start timer');
   duration.disabled = Boolean(holdTimer && !finished);
   byId('hold-side').disabled = duration.disabled;
   if (finished) {
@@ -244,12 +249,25 @@ function renderHold(withChime = false) {
 }
 
 function finish(completed) {
-  const { routine, logId, skipped } = session;
+  const { routine, logId, skipped, skippedByStep } = session;
   session = undefined;
   releaseWakeLock();
   if (completed) {
-    fitness?.logPreset(logId, routine.minutes, routineSeconds(routine) - skipped, ...(routine.edited ? [routine.name] : []));
-    byId('finished-routine').textContent = routineName(routine);
+    const seconds = routineSeconds(routine) - skipped;
+    fitness?.logPreset(logId, routine.minutes, seconds, ...(routine.edited && !routine.defaultName ? [routine.name] : []));
+    byId('finished-title').textContent = t(skipped ? 'Routine finished' : 'Routine complete');
+    byId('finished-routine').textContent = routine.edited && !routine.defaultName ? routine.name : t(routine.name);
+    byId('finished-time').textContent = formatTime(seconds);
+    byId('finished-message').textContent = t(skipped ? 'Your routine has ended.' : 'Well done!');
+    const holds = routine.steps.flatMap((step, index) => {
+      const performed = step.seconds - (skippedByStep.get(index) ?? 0);
+      if (step.kind !== 'hold' || performed <= 0) return [];
+      const row = document.createElement('li');
+      row.textContent = displayName(step) + ' · ' + formatTime(performed);
+      return [row];
+    });
+    byId('finished-holds').replaceChildren(...holds);
+    byId('finished-holds-heading').hidden = !holds.length;
     show('finished', 'finished-title', 'home');
   } else {
     openPreview(routine);
@@ -277,20 +295,23 @@ function render(withChime = false) {
     session.shown = state.index;
     const following = session.routine.steps[state.index + 1];
     const nextHold = session.routine.steps[state.index + (step.kind === 'hold' ? 2 : 1)];
-    byId('step-title').textContent = step.kind === 'hold' ? displayName(step) : step.name;
-    byId('cue').textContent = step.kind === 'hold' ? step.cue : 'Ease out and set up for the next hold.';
-    const nextLabel = nextHold ? displayName(nextHold) : 'Finish';
-    byId('next').textContent = 'Next: ' + nextLabel
-      + (following?.name === 'Switch sides' ? ' · switch sides' : '');
+    byId('step-title').textContent = step.kind === 'hold' ? displayName(step) : t(step.name);
+    byId('cue').textContent = step.kind === 'hold' ? movementCue(step, step.side, step.cue) : t('Ease out and set up for the next hold.');
+    const note = step.kind === 'hold' ? fitness?.setupNote?.('stretch-' + step.pose) : '';
+    byId('session-setup-note').textContent = note ?? '';
+    byId('session-setup-note').hidden = !note;
+    const nextLabel = nextHold ? displayName(nextHold) : t('Finish');
+    byId('next').textContent = t('Next: ') + nextLabel
+      + (following?.name === 'Switch sides' ? ' · ' + t('switch sides') : '');
     paintPose(step);
   }
-  const phase = state.running ? (step.kind === 'hold' ? 'Hold' : 'Changeover') : 'Paused';
+  const phase = t(state.running ? (step.kind === 'hold' ? 'Hold' : 'Changeover') : 'Paused');
   if (byId('phase').textContent !== phase) byId('phase').textContent = phase;
   const countdown = formatTime(state.seconds);
   if (byId('countdown').textContent !== countdown) byId('countdown').textContent = countdown;
   const elapsed = session.elapsed[state.index] + step.seconds - state.seconds;
   byId('progress').value = elapsed / session.total;
-  byId('pause').textContent = state.running ? 'Pause' : 'Resume';
+  byId('pause').textContent = t(state.running ? 'Pause' : 'Resume');
 }
 
 function pauseSession(event) {
@@ -330,7 +351,7 @@ byId('scheme').addEventListener('change', event => {
 for (const area of areas) {
   const option = document.createElement('option');
   option.value = area;
-  option.textContent = area;
+  option.textContent = t(area);
   byId('library-type').append(option);
 }
 byId('library-type').addEventListener('change', renderLibrary);
@@ -357,6 +378,11 @@ byId('hold-toggle').addEventListener('click', () => {
   renderHold();
   keepAwake();
 });
+byId('stretch-note-save').addEventListener('click', () => {
+  if (inspectedStretch && fitness?.saveSetupNote?.('stretch-' + inspectedStretch.pose, byId('stretch-note').value)) {
+    byId('stretch-note-status').textContent = t('Setup note saved.');
+  }
+});
 byId('stretch-card').addEventListener('close', () => {
   if (!holdTimer || byId('stretch-card').open) return;
   holdTimer = undefined;
@@ -371,11 +397,11 @@ function renderPresets(presets = routines) {
     button.type = 'button';
     button.className = 'preset';
     const title = document.createElement('strong');
-    title.textContent = routine.name;
+    title.textContent = routine.edited && !routine.defaultName ? routine.name : t(routine.name);
     const duration = document.createElement('span');
     duration.textContent = routineDuration(routine);
     const arrow = document.createElement('span');
-    arrow.textContent = '→';
+    arrow.textContent = t('→');
     arrow.setAttribute('aria-hidden', 'true');
     button.append(title, duration, arrow);
     button.addEventListener('click', () => openPreview(routine));
@@ -399,7 +425,7 @@ function startRoutine(routine) {
     total += step.seconds;
     return previous;
   });
-  session = { routine: selected, timer: createTimer(selected.steps), elapsed, total, shown: -1, logId: crypto.randomUUID(), skipped: 0 };
+  session = { routine: selected, timer: createTimer(selected.steps), elapsed, total, shown: -1, logId: crypto.randomUUID(), skipped: 0, skippedByStep: new Map() };
   byId('session-name').textContent = routineName(selected);
   session.timer.resume();
   render();
@@ -407,6 +433,7 @@ function startRoutine(routine) {
   keepAwake();
 }
 byId('start').addEventListener('click', () => startRoutine(selected));
+byId('share-preset').addEventListener('click', () => fitness?.exportPreset?.(selected));
 byId('edit-preset').addEventListener('click', () => fitness?.editPreset(selected));
 byId('quick-stretch').addEventListener('click', openStretch);
 byId('pause').addEventListener('click', () => {
@@ -422,6 +449,7 @@ byId('pause').addEventListener('click', () => {
 byId('skip').addEventListener('click', () => {
   const state = session.timer.read();
   session.skipped += state.seconds;
+  session.skippedByStep.set(state.index, state.seconds);
   session.timer.skip();
   render();
 });
@@ -439,8 +467,98 @@ setInterval(() => {
 }, 100);
 paintTheme();
 paintSound();
-fitness = initFitness({ show, unlockAudio, playChime, renderPresets, openStretch });
+fitness = initFitness({ show, unlockAudio, playChime, renderPresets, openStretch,
+  getPreferences(all = false) {
+    if (all) return { theme: dark ? 'dark' : 'light', scheme, chime: chime ? 'on' : 'off', language: languagePreference() };
+    return Object.fromEntries(['theme', 'scheme', 'chime', 'language'].map(key => [key, readSetting(key)]).filter(([, value]) => value != null));
+  },
+  applyPreferences(preferences = {}) {
+    for (const [key, value] of Object.entries(preferences)) saveSetting(key, value);
+    dark = (readSetting('theme') ?? (dark ? 'dark' : 'light')) === 'dark';
+    scheme = readSetting('scheme') ?? scheme;
+    chime = (readSetting('chime') ?? (chime ? 'on' : 'off')) === 'on';
+    byId('scheme').value = scheme;
+    byId('language').value = languagePreference();
+    paintTheme();
+    paintSound();
+  },
+});
+byId('language').value = languagePreference();
+byId('apply-language').onclick = () => {
+  if (session || holdRunning || byId('stretch-card').open || !fitness.canReload()) {
+    byId('language-status').textContent = t('Finish or save your current session before changing language.');
+    return;
+  }
+  saveSetting('language', byId('language').value);
+  fitness.finishSetup?.();
+  window.location.reload();
+};
+if (fitness.needsSetup?.()) {
+  byId('personalisation-intro').hidden = false;
+  fitness.loadOptions();
+  byId('options-card').showModal();
+}
+byId('options-card').addEventListener('close', () => {
+  if (!byId('personalisation-intro').hidden) {
+    byId('personalisation-intro').hidden = true;
+    fitness.finishSetup?.();
+  }
+});
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed.', error));
+  let registration;
+  let applying = false;
+  const message = text => { byId('update-status').textContent = t(text); };
+  const ready = () => {
+    byId('apply-update').hidden = false;
+    byId('update-notice').hidden = false;
+    byId('update-notice').textContent = t('An update is ready in Settings.');
+    message('A new version is ready.');
+  };
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(result => {
+    registration = result;
+    if (registration.waiting) ready();
+    registration.addEventListener('updatefound', () => {
+      const worker = registration.installing;
+      worker?.addEventListener('statechange', () => {
+        if (worker.state === 'installed' && navigator.serviceWorker.controller) ready();
+      });
+    });
+  }).catch(error => console.warn('Offline setup failed.', error));
+  const check = async (manual = false) => {
+    if (!registration) { if (manual) message('Update service is unavailable. Try again online.'); return; }
+    try {
+      await registration.update();
+      if (registration.waiting) ready();
+      else if (manual) message('Checked for updates. An available update will appear here.');
+    } catch { if (manual) message('Could not check for updates. Check your connection.'); }
+  };
+  byId('check-update').onclick = () => check(true);
+  byId('apply-update').onclick = () => {
+    if (session || holdRunning || byId('stretch-card').open || !fitness.canReload()) {
+      message('Finish or save your current session before updating.');
+      return;
+    }
+    if (!registration?.waiting) { message('Close and reopen Move to load the latest version.'); return; }
+    applying = true;
+    registration.waiting.postMessage({ type: 'APPLY_UPDATE' });
+  };
+  navigator.serviceWorker.addEventListener('message', event => {
+    if (event.data?.type === 'UPDATE_BLOCKED') {
+      applying = false;
+      message('Close other Move windows and try again.');
+    }
+  });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!applying) return;
+    if (session || holdRunning || byId('stretch-card').open || !fitness.canReload()) {
+      applying = false;
+      message('Close and reopen Move to load the latest version.');
+    } else window.location.reload();
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  window.addEventListener('online', () => check());
+  setInterval(() => { if (!document.hidden) check(); }, 60000);
+} else {
+  byId('check-update').disabled = true;
 }
