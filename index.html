@@ -8,7 +8,60 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon-192.png">
   <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.js"></script>
+  <script type="module">
+    import('./app.js').catch(error => {
+      console.error('Move could not start.', error);
+      const notice = document.getElementById('startup-error');
+      const retry = document.getElementById('startup-retry');
+      const status = document.getElementById('startup-status');
+      let language = 'device';
+      try { language = localStorage.getItem('stretch-language') ?? 'device'; } catch {}
+      const french = language === 'fr' || language === 'device' && /^fr\b/i.test(navigator.language);
+      const text = (en, fr) => french ? fr : en;
+      document.querySelector('header').hidden = true;
+      document.getElementById('main-nav').hidden = true;
+      document.querySelector('main').hidden = true;
+      notice.hidden = false;
+      document.getElementById('startup-title').textContent = text('Move could not start', 'Move n’a pas pu démarrer');
+      document.getElementById('startup-description').textContent = text(
+        'Some application files may be out of date. Your saved records are still in this browser.',
+        'Certains fichiers de l’application peuvent être obsolètes. Vos données restent dans ce navigateur.');
+      retry.textContent = text('Check for a corrected version', 'Rechercher une version corrigée');
+      document.getElementById('startup-title').focus();
+      retry.addEventListener('click', async () => {
+        retry.disabled = true;
+        status.textContent = text('Checking for updates…', 'Recherche de mises à jour…');
+        try {
+          if (!('serviceWorker' in navigator)) { location.reload(); return; }
+          const registration = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+          await registration.update();
+          const installing = registration.installing;
+          if (installing && installing.state !== 'installed' && installing.state !== 'activated' && installing.state !== 'redundant') {
+            await new Promise(resolve => installing.addEventListener('statechange', () => {
+              if (['installed', 'activated', 'redundant'].includes(installing.state)) resolve();
+            }));
+          }
+          if (installing?.state === 'redundant') throw new Error('Release installation failed');
+          if (registration.waiting) {
+            navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+            navigator.serviceWorker.addEventListener('message', event => {
+              if (event.data?.type === 'UPDATE_BLOCKED') {
+                status.textContent = text('Close the other Move windows and retry.', 'Fermez les autres fenêtres de Move et réessayez.');
+                retry.disabled = false;
+              }
+            }, { once: true });
+            registration.waiting.postMessage({ type: 'APPLY_UPDATE' });
+            return;
+          }
+          location.reload();
+        } catch {
+          status.textContent = text('The update is unavailable. Try again after the release has been corrected.',
+            'La mise à jour est indisponible. Réessayez après la correction de la version.');
+          retry.disabled = false;
+        }
+      });
+    });
+  </script>
 </head>
 <body>
   <svg class="icon-definitions" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -225,6 +278,12 @@
       <button class="primary start" type="button" data-stretch>Back to routines</button>
     </section>
   </main>
+  <section id="startup-error" hidden aria-labelledby="startup-title">
+    <h1 id="startup-title" tabindex="-1">Move could not start</h1>
+    <p id="startup-description"></p>
+    <button id="startup-retry" type="button" class="primary">Check for a corrected version</button>
+    <p id="startup-status" role="status"></p>
+  </section>
   <datalist id="activity-suggestions"></datalist>
   <input id="routine-import-file" type="file" accept="application/json,.json" hidden>
   <dialog id="weight-card" class="exercise-card" aria-labelledby="weight-title">
@@ -397,7 +456,7 @@
     <p>Move is a free personal movement journal, exercise guide and progress tracker. It has no ads or registration. Your records stay in this browser. Export a backup before clearing site data or changing devices.</p>
     <p>Routine files include movement names, structure and required custom definitions. Full backups contain your personal records and preferences. Use History to delete activity and weight entries. Clearing browser storage removes local records.</p>
     <p>To install, open Move in your mobile browser and choose Install app or Add to Home Screen from its menu. On iPhone, use Safari's Share menu and Add to Home Screen.</p>
-    <p id="app-version">Version 15.1 &middot; Release 15.1</p>
+    <p id="app-version">Version 15.2 &middot; Release 15.2</p>
     <button id="check-update" type="button">Check for updates</button>
     <button id="apply-update" type="button" hidden>Apply update</button>
     <p id="update-status" role="status"></p>

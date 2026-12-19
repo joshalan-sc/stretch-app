@@ -237,6 +237,7 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .routine-summary-time strong { font-size: clamp(2rem, 8vw, 3rem); font-variant-numeric: tabular-nums; }
 #routine-summary-heading { font-size: 1.15rem; }
 #routine-summary-items strong { overflow-wrap: anywhere; }
+#startup-error { max-width: 39rem; margin: auto; padding: 2rem 1rem; }
 .cardio-stopwatch { padding: .85rem 1rem; text-align: center; }
 .cardio-stopwatch .fitness-nav { justify-content: center; }
 #ride-time { font-size: clamp(1.65rem, 9vw, 3.2rem); font-variant-numeric: tabular-nums; font-weight: 750; }

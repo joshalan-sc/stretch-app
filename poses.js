@@ -30,7 +30,7 @@ const shapes = {
   butterfly: {3:[76,148,90,150], 4:[80,124,95,126], 5:[142,117,159,142], 6:[142,158,159,144]},
 };
 
-export function drawPose(canvas, pose, side, lying) {
+export function drawPose(canvas, pose, side, lying, frame) {
   const ctx = canvas.getContext('2d');
   const colors = getComputedStyle(canvas);
   const height = canvas.height / 2;
@@ -55,7 +55,7 @@ export function drawPose(canvas, pose, side, lying) {
     ctx.scale(-1, 1);
   }
   const [head, neck, hip, a, b, c, d] = (lying ? floor : upright)
-    .map((point, index) => shapes[pose]?.[index] ?? point);
+    .map((point, index) => (frame?.joints ?? shapes[pose])?.[index] ?? point);
   function line(color, width, ...points) {
     ctx.strokeStyle = colors.getPropertyValue(color).trim();
     ctx.lineWidth = width;
@@ -66,6 +66,7 @@ export function drawPose(canvas, pose, side, lying) {
     points.slice(1).forEach(point => ctx.lineTo(...point));
     ctx.stroke();
   }
+  if (frame?.support) line('--figure-alt', 4, ...frame.support);
   line('--figure-alt', 8, hip, c.slice(0, 2), c.slice(2));
   line('--figure', 9, hip, d.slice(0, 2), d.slice(2));
   line('--figure-alt', 7, neck, a.slice(0, 2), a.slice(2));
@@ -75,5 +76,14 @@ export function drawPose(canvas, pose, side, lying) {
   ctx.beginPath();
   ctx.arc(...head, 12, 0, Math.PI * 2);
   ctx.fill();
+  for (const [x, y, angle = 0] of frame?.weights ?? []) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.fillRect(-10, -2, 20, 4);
+    ctx.fillRect(-10, -6, 5, 12);
+    ctx.fillRect(5, -6, 5, 12);
+    ctx.restore();
+  }
   ctx.restore();
 }

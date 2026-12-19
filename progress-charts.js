@@ -1,15 +1,19 @@
+import { locale } from './i18n.js';
+
 export function measurementPoints(entries, measure) {
   return entries.map(entry => ({ time: Date.parse(entry.day ? entry.day + 'T' + (entry.time ?? '12:00') : entry.date), value: measure(entry) }))
     .filter(point => Number.isFinite(point.time) && Number.isFinite(point.value))
     .sort((a, b) => a.time - b.time);
 }
 
-export function timedActivityByDay(entries) {
+export function timedActivityByDay(entries, period = 'day') {
   const days = new Map();
   for (const entry of entries) {
     if (!entry.seconds) continue;
     const date = new Date(entry.day ? entry.day + 'T12:00:00' : entry.date);
     date.setHours(0, 0, 0, 0);
+    if (period === 'week') date.setDate(date.getDate() - (date.getDay() + 6) % 7);
+    if (period === 'month') date.setDate(1);
     const time = date.getTime();
     days.set(time, (days.get(time) ?? 0) + entry.seconds / 60);
   }
@@ -67,7 +71,7 @@ export function drawProgressChart(canvas, points, { trend = false, zoom = false 
     ctx.lineTo(right, level);
     ctx.stroke();
     ctx.fillStyle = color('--muted');
-    ctx.fillText(String(Number(value.toFixed(2))), left - 7, level, left - 8);
+    ctx.fillText(Number(value.toFixed(2)).toLocaleString(locale), left - 7, level, left - 8);
   }
 
   ctx.fillStyle = color('--figure-alt');
@@ -96,7 +100,7 @@ export function drawProgressChart(canvas, points, { trend = false, zoom = false 
   const lastDate = new Date(last);
   const sameDay = firstDate.toDateString() === lastDate.toDateString();
   const showYear = firstDate.getFullYear() !== lastDate.getFullYear() || lastDate.getFullYear() !== new Date().getFullYear();
-  const label = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', ...(showYear && { year: '2-digit' }) });
+  const label = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', ...(showYear && { year: '2-digit' }) });
   ctx.fillStyle = color('--muted');
   if (sameDay) {
     ctx.textAlign = 'center';

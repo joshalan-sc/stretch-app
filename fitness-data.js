@@ -59,8 +59,10 @@ export const movements = [
     id: 'stretch-' + stretch.pose, name: stretch.name, mode: 'seconds',
     pose: stretch.pose, side: stretch.side, floor: stretch.position !== 'standing',
     position: stretch.position,
-    equipment: stretch.type === 'Strength' ? 'Bodyweight' : 'Stretch library',
-    area: stretch.type === 'Strength' ? (stretch.pose === 'bridgeHold' ? 'Hamstrings & glutes' : 'Core') : undefined,
+    equipment: 'Bodyweight',
+    type: stretch.type === 'Strength' ? 'strength' : 'stretch',
+    difficulty: 'Beginner',
+    area: stretch.type === 'Strength' ? (stretch.pose === 'bridgeHold' ? 'Hamstrings & glutes' : 'Core') : stretch.tags.join(', '),
     cue: stretch.cue,
   })),
 ];
@@ -73,6 +75,24 @@ export function readBackup(value) {
   if (value?.version !== 1 || !Array.isArray(value.entries) || !Array.isArray(value.routines)) {
     throw new Error('Choose a Stretch App backup file.');
   }
+  const customExercises = value.customExercises === undefined ? [] : value.customExercises;
+  if (!Array.isArray(customExercises) || customExercises.length > 2000
+      || !customExercises.every(item => text(item?.id, 80) && item.id.startsWith('custom-')
+        && !ids.has(item.id) && text(item.name, 80) && text(item.area, 80)
+        && text(item.equipment, 80) && ['reps', 'seconds'].includes(item.mode)
+        && ['stretch', 'strength'].includes(item.type) && typeof item.weighted === 'boolean'
+        && (item.difficulty === undefined || ['Unspecified', 'Beginner', 'Intermediate', 'Advanced'].includes(item.difficulty))
+        && typeof item.cue === 'string' && item.cue.length <= 500
+        && (item.archived === undefined || typeof item.archived === 'boolean'))
+      || new Set(customExercises.map(item => item.id)).size !== customExercises.length) {
+    throw new Error('Invalid custom exercises.');
+  }
+  const knownIds = new Set([...ids, ...customExercises.map(item => item.id)]);
+  const setupNotes = value.setupNotes === undefined ? {} : value.setupNotes;
+  if (!setupNotes || typeof setupNotes !== 'object' || Array.isArray(setupNotes)
+      || !Object.entries(setupNotes).every(([id, note]) => knownIds.has(id) && text(note, 500))) {
+    throw new Error('Invalid exercise setup notes.');
+  }
   const entries = value.entries.map(entry => {
     if (!text(entry?.id, 80) || typeof entry.date !== 'string' || !Number.isFinite(Date.parse(entry.date))) {
       throw new Error('The backup contains an invalid activity entry.');
@@ -81,10 +101,11 @@ export function readBackup(value) {
     if (Object.hasOwn(activityLabels, movement)
         && (seconds === undefined || number(seconds, 1, 86400))
         && (day === undefined || isDay(day)) && (note === undefined || text(note, 160))
-        && (distance === undefined || (['cycling', 'walk'].includes(movement) && number(distance, .001, 10000)))
+        && (distance === undefined || number(distance, .001, 10000))
+        && (time === undefined || (typeof time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)))
         && (activityLabel === undefined || (movement === 'other' && text(activityLabel, 80)))) {
       return { id, date, movement, ...(seconds === undefined ? {} : { seconds }),
-        ...(day === undefined ? {} : { day }), ...(note === undefined ? {} : { note }),
+        ...(day === undefined ? {} : { day }), ...(time === undefined ? {} : { time }), ...(note === undefined ? {} : { note }),
         ...(distance === undefined ? {} : { distance }), ...(activityLabel === undefined ? {} : { activityLabel }) };
     }
     if (Object.hasOwn(presetTypes, movement) && number(seconds, 1, 86400)
@@ -98,26 +119,34 @@ export function readBackup(value) {
       return { id, date, movement, kg, day: day ?? localDay(timestamp), time: time ?? localTime(timestamp),
         ...(inactive ? { inactive: true } : {}) };
     }
-    if (ids.has(movement) && number(seconds, 1, 86400)
+    if (knownIds.has(movement) && number(seconds, 1, 86400)
         && (kg === undefined || number(kg, 0, 1000)) && (side === undefined || ['Both', 'Left', 'Right'].includes(side))) {
       return { id, date, movement, seconds, kg, ...(side === undefined ? {} : { side }) };
     }
-    if (ids.has(movement) && Number.isInteger(sets) && number(sets, 1, 100)
+    if (knownIds.has(movement) && Number.isInteger(sets) && number(sets, 1, 100)
         && Number.isInteger(reps) && number(reps, 1, 1000)
         && (kg === undefined || number(kg, 0, 1000))) return { id, date, movement, sets, reps, kg };
     throw new Error('The backup contains an invalid activity entry.');
   });
   const routines = value.routines.map(routine => {
     if (!text(routine?.id, 80) || !text(routine.name, 80) || !Array.isArray(routine.items)
-        || routine.items.length < 1 || routine.items.length > 100 || !routine.items.every(id => ids.has(id))) {
+        || routine.items.length < 1 || routine.items.length > 100 || !routine.items.every(id => knownIds.has(id))) {
       throw new Error('The backup contains an invalid routine.');
     }
     if (routine.type !== undefined && !['stretch', 'strength'].includes(routine.type)) throw new Error('Invalid routine type.');
-    return { id: routine.id, name: routine.name, items: routine.items.slice(), ...(routine.type ? { type: routine.type } : {}) };
+    if (routine.plan !== undefined && (!Array.isArray(routine.plan) || routine.plan.length !== routine.items.length
+      || !routine.plan.every(step => step && typeof step === 'object'
+        && (step.seconds === undefined || Number.isInteger(step.seconds) && number(step.seconds, 1, 3600))
+        && (step.sets === undefined || Number.isInteger(step.sets) && number(step.sets, 1, 100))))) {
+      throw new Error('Invalid routine timing or set count.');
+    }
+    return { id: routine.id, name: routine.name, items: routine.items.slice(), ...(routine.type ? { type: routine.type } : {}),
+      ...(routine.plan ? { plan: routine.plan.map(({ seconds, sets }) => ({ ...(seconds === undefined ? {} : { seconds }),
+        ...(sets === undefined ? {} : { sets }) })) } : {}) };
   });
   if (value.presets !== undefined && (!value.presets || typeof value.presets !== 'object' || Array.isArray(value.presets)
       || !Object.entries(value.presets).every(([key, preset]) => Object.hasOwn(presetTypes, 'preset-' + key)
-        && text(preset?.name, 80) && Array.isArray(preset.sequence) && preset.sequence.length > 0 && preset.sequence.length <= 100
+        && text(preset?.name, 80) && (preset.defaultName === undefined || typeof preset.defaultName === 'boolean') && Array.isArray(preset.sequence) && preset.sequence.length > 0 && preset.sequence.length <= 100
         && preset.sequence.every(item => Array.isArray(item) && item.length === 2 && stretchPoses.has(item[0])
           && Number.isInteger(item[1]) && number(item[1], 1, 300))))) {
     throw new Error('The backup contains an invalid stretch preset.');
@@ -129,7 +158,20 @@ export function readBackup(value) {
   if (value.goalMinutes !== undefined && (!Number.isInteger(value.goalMinutes) || !number(value.goalMinutes, 0, 1440))) {
     throw new Error('The backup contains an invalid activity goal.');
   }
-  return { version: 1, entries: normalizeWeights(entries), routines, steps: { ...value.steps },
+  const profile = value.profile;
+  if (profile !== undefined && (!profile || typeof profile !== 'object' || Array.isArray(profile)
+      || typeof profile.name !== 'string' || profile.name.length > 80 || typeof profile.setup !== 'boolean')) {
+    throw new Error('The backup contains an invalid profile.');
+  }
+  const preferences = value.preferences;
+  if (preferences !== undefined && (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)
+      || !Object.entries(preferences).every(([key, setting]) => ({
+        theme: ['light', 'dark'], chime: ['on', 'off'], language: ['device', 'en', 'fr'],
+        scheme: ['navy', 'plum', 'slate', 'red', 'yellow', 'green', 'orange', 'brown']
+      })[key]?.includes(setting)))) throw new Error('Invalid application preferences.');
+  return { version: 1, ...(value.customExercises === undefined ? {} : { customExercises: customExercises.map(({ id, name, area, equipment, mode, type, weighted, cue, archived, difficulty }) => ({ id, name, area, equipment, mode, type, weighted, cue, ...(difficulty ? { difficulty } : {}), ...(archived ? { archived } : {}) })) }),
+    ...(value.setupNotes === undefined ? {} : { setupNotes: { ...setupNotes } }), ...(profile ? { profile: { name: profile.name, setup: profile.setup } } : {}),
+    ...(preferences ? { preferences: { ...preferences } } : {}), entries: normalizeWeights(entries), routines, steps: { ...value.steps },
     ...(value.presets === undefined ? {} : { presets: value.presets }),
     ...(value.goalMinutes === undefined ? {} : { goalMinutes: value.goalMinutes }) };
 }
@@ -140,7 +182,12 @@ export function mergeBackup(current, incoming) {
   }
   const goalMinutes = current.goalMinutes ?? incoming.goalMinutes;
   const preferred = current.entries.filter(entry => entry.movement === 'bodyweight' && !entry.inactive).map(entry => entry.id);
-  return { version: 1, entries: normalizeWeights(merge(current.entries, incoming.entries), preferred),
+  return { version: 1,
+    ...(current.customExercises || incoming.customExercises ? { customExercises: merge(current.customExercises ?? [], incoming.customExercises ?? []) } : {}),
+    ...(current.setupNotes || incoming.setupNotes ? { setupNotes: { ...incoming.setupNotes, ...current.setupNotes } } : {}),
+    ...(current.profile || incoming.profile ? { profile: current.profile ?? incoming.profile } : {}),
+    ...(current.preferences || incoming.preferences ? { preferences: { ...incoming.preferences, ...current.preferences } } : {}),
+    entries: normalizeWeights(merge(current.entries, incoming.entries), preferred),
     routines: merge(current.routines, incoming.routines), steps: { ...incoming.steps, ...current.steps },
     ...(current.presets || incoming.presets ? { presets: { ...incoming.presets, ...current.presets } } : {}),
     ...(goalMinutes === undefined ? {} : { goalMinutes }) };
@@ -153,4 +200,23 @@ export function addActivity(current, entry) {
     if (activeWeight(current.entries, day)) throw new Error('A weight is already recorded for that day.');
   }
   return { ...current, entries: [...current.entries, entry] };
+}
+
+// A routine file deliberately includes only structure and custom definitions.
+export function makeRoutineShare(routine, customExercises = []) {
+  if (!Array.isArray(routine?.items)) throw new Error('Invalid routine.');
+  const clean = readBackup({ version: 1, entries: [], routines: [routine], customExercises: customExercises
+    .filter(item => routine.items.includes(item.id)) });
+  return { format: 'move-routine', version: 1, routine: clean.routines[0], exercises: clean.customExercises };
+}
+
+export function importRoutineShare(file, newId) {
+  if (file?.format !== 'move-routine' || file.version !== 1 || !Array.isArray(file.exercises)) {
+    throw new Error('Choose a Move routine file.');
+  }
+  const clean = makeRoutineShare(file.routine, file.exercises);
+  const replacements = new Map(clean.exercises.map(item => [item.id, 'custom-' + newId()]));
+  const exercises = clean.exercises.map(item => ({ ...item, id: replacements.get(item.id), archived: false }));
+  const routine = { ...clean.routine, id: newId(), items: clean.routine.items.map(id => replacements.get(id) ?? id) };
+  return { routine, exercises };
 }

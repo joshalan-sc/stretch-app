@@ -41,9 +41,38 @@ const entries = [
   ['farmers', 'Farmer’s carry', 'Full body', 'Dumbbells', 'Walk tall with a dumbbell at each side and your shoulders relaxed.', 'seconds'],
 ];
 
+const beginner = new Set(['kneePushup', 'inclinePushup', 'floorPress', 'snowAngel', 'row', 'bandRow', 'curl',
+  'hammerCurl', 'squat', 'wallSit', 'bridge', 'calfRaise', 'deadbug', 'birdDog', 'stepBurpee']);
+const advanced = new Set(['declinePushup', 'pike', 'burpee']);
 export const exercises = entries.map(([id, name, area, equipment, cue, mode = 'reps']) => ({
-  id, name, area, equipment, cue, mode,
+  id, name, area, equipment, cue, mode, difficulty: beginner.has(id) ? 'Beginner' : advanced.has(id) ? 'Advanced' : 'Intermediate',
 }));
+
+// Additional equipment-based exercises use written instructions where no drawing exists.
+const additions = [
+  ['bandPullApart', 'Band pull-apart', 'Back & shoulders', 'Resistance band', 'Hold the band at chest height and draw your hands apart without raising your shoulders.', 'reps', 'Beginner', false],
+  ['bandCurl', 'Resistance band curl', 'Back & biceps', 'Resistance band', 'Stand on the band and bend your elbows with your upper arms still.', 'reps', 'Beginner', false],
+  ['bandPress', 'Resistance band chest press', 'Chest & triceps', 'Resistance band', 'Use a secure anchor behind you at chest height. Press forward and return slowly.', 'reps', 'Intermediate', false],
+  ['barbellSquat', 'Barbell squat', 'Quads & glutes', 'Barbell + rack', 'Use a secure rack and set the safeties. Brace your trunk and squat with knees following toes.', 'reps', 'Advanced', true],
+  ['barbellDeadlift', 'Barbell deadlift', 'Hamstrings & glutes', 'Barbell', 'Keep the bar close to your legs, brace your trunk, and stand by extending hips and knees.', 'reps', 'Intermediate', true],
+  ['barbellPress', 'Barbell bench press', 'Chest & triceps', 'Barbell + bench + rack', 'Use rack safeties or a spotter. Lower the bar with control and press upward.', 'reps', 'Intermediate', true],
+  ['barbellRow', 'Barbell bent-over row', 'Back & biceps', 'Barbell', 'Hinge at your hips and draw the bar toward your lower ribs with control.', 'reps', 'Intermediate', true],
+  ['kettlebellGoblet', 'Kettlebell goblet squat', 'Quads & glutes', 'Kettlebell', 'Hold the bell close to your chest, squat to a comfortable depth, and stand.', 'reps', 'Beginner', true],
+  ['kettlebellDeadlift', 'Kettlebell deadlift', 'Hamstrings & glutes', 'Kettlebell', 'Hinge at your hips to grasp the bell, then stand tall with the bell close to your body.', 'reps', 'Beginner', true],
+  ['pullup', 'Pull-up', 'Back & biceps', 'Pull-up bar', 'Grip a securely mounted bar. Pull your chest upward without swinging and lower with control.', 'reps', 'Advanced', false],
+  ['deadHang', 'Dead hang', 'Back & shoulders', 'Pull-up bar', 'Grip a securely mounted bar and hang with control for a comfortable duration.', 'seconds', 'Intermediate', false],
+  ['cableRow', 'Seated cable row', 'Back & biceps', 'Cable machine', 'Sit upright and draw the handle toward your lower ribs, then extend your arms slowly.', 'reps', 'Beginner', true],
+  ['cableTriceps', 'Cable triceps pushdown', 'Chest & triceps', 'Cable machine', 'Keep your upper arms beside your ribs and straighten your elbows without leaning.', 'reps', 'Beginner', true],
+  ['latPulldown', 'Lat pulldown', 'Back & biceps', 'Cable machine', 'Pull the bar toward your upper chest and return slowly without swinging.', 'reps', 'Beginner', true],
+  ['legPress', 'Leg press', 'Quads & glutes', 'Gym machine', 'Keep your back supported and feet planted. Press smoothly without locking your knees.', 'reps', 'Beginner', true],
+  ['legCurlMachine', 'Seated leg curl', 'Hamstrings & glutes', 'Gym machine', 'Adjust the pads for your legs, then curl your heels down and back under control.', 'reps', 'Beginner', true],
+  ['machineChestPress', 'Machine chest press', 'Chest & triceps', 'Gym machine', 'Adjust the seat so handles are near chest height. Press forward and return slowly.', 'reps', 'Beginner', true],
+  ['stepUp', 'Step-up', 'Quads & glutes', 'Bodyweight + sturdy step', 'Place your whole foot on a stable low step. Stand tall before stepping down slowly.', 'reps', 'Beginner', false],
+  ['stabilityBallCurl', 'Stability ball hamstring curl', 'Hamstrings & glutes', 'Stability ball', 'Lie on your back with heels on the ball. Lift your hips and roll the ball toward you.', 'reps', 'Intermediate', false],
+];
+exercises.push(...additions.map(([id, name, area, equipment, cue, mode, difficulty, weighted]) => ({
+  id, name, area, equipment, cue, mode, difficulty, weighted, illustrated: false,
+})));
 
 export const swapGroups = [
   [['kneePushup', 'Easier'], ['inclinePushup', 'Easier'], ['pushup', 'Standard'], ['declinePushup', 'Harder']],

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
+import { webcrypto } from 'node:crypto';
 import { routines, holdSteps, sideCue, buildRoutine } from './routines.js';
 import { movements, mergeBackup, readBackup, activityTypes, activityLabels, presetTypes, localDay, localTime, activeWeight, saveWeight, addActivity, makeRoutineShare, importRoutineShare } from './fitness-data.js';
 import { t, locale, movementName, movementCue, translateStatic, languagePreference, tagsLabel, missingMovementTranslations, resolveLanguage } from './i18n.js';
@@ -84,14 +85,19 @@ test('worker caches the local app shell and serves a GitHub Pages project path o
   const scope = 'https://example.github.io/stretch-app/';
   const files = new Map();
   const listeners = {};
+  let staleDataModule = true;
   const cache = {
     async addAll(requests) {
       for (const { url } of requests) {
         assert.ok(url.startsWith(scope));
-        files.set(url, await readFile(new URL('./' + url.slice(scope.length), import.meta.url)));
+        const path = url.slice(scope.length);
+        const content = staleDataModule && path === 'fitness-data.js'
+          ? Buffer.from('export const movements = [];')
+          : await readFile(new URL('./' + path, import.meta.url));
+        files.set(url, content);
       }
     },
-    async match(url) { return files.get(url); },
+    async match(url) { return files.has(url) ? new Response(files.get(url)) : undefined; },
   };
   const deleted = [];
   let clients = [{ id: 'one', url: scope }, { id: 'two', url: scope }];
@@ -109,10 +115,16 @@ test('worker caches the local app shell and serves a GitHub Pages project path o
       async keys() { return ['stretch-app:' + scope + ':v0', 'unrelated-cache']; },
       async delete(key) { deleted.push(key); },
     },
-    URL, Request,
+    URL, Request, crypto: webcrypto,
     fetch() { assert.fail('Unexpected network request while offline'); },
   });
   let task;
+  listeners.install({ waitUntil(promise) { task = promise; } });
+  await assert.rejects(task, /Release file does not match:.*fitness-data\.js/);
+  assert.equal(deleted.length, 1);
+  assert.ok(deleted[0].startsWith('stretch-app:' + scope + ':v15.2:'));
+  deleted.length = 0;
+  staleDataModule = false;
   listeners.install({ waitUntil(promise) { task = promise; } });
   await task;
   listeners.activate({ waitUntil(promise) { task = promise; } });
@@ -129,13 +141,13 @@ test('worker caches the local app shell and serves a GitHub Pages project path o
   apply();
   await task;
   assert.equal(skippedWaiting, true);
-  function offline(url, mode) {
+  async function offline(url, mode) {
     let response;
     listeners.fetch({
       request: { url, mode, method: 'GET' },
       respondWith(promise) { response = promise; },
     });
-    return response;
+    return Buffer.from(await (await response).arrayBuffer());
   }
   assert.match(String(await offline(scope + '?from=home', 'navigate')), /<title>Move<\/title>/);
   for (const file of ['app.js', 'i18n.js', 'routines.js', 'timer.js', 'poses.js', 'library.js', 'fitness.js', 'fitness-data.js', 'exercises.js', 'exercise-poses.js', 'progress-charts.js', 'style.css']) {
@@ -783,4 +795,192 @@ test('daily, weekly and monthly activity buckets count each timed record once', 
     assert.equal(timedActivityByDay(entries, period).reduce((sum, point) => sum + point.value, 0), 50);
   }
   assert.deepEqual(timedActivityByDay(entries, 'month').map(point => point.value), [45, 5]);
+});
+
+test('real ES module graph initializes Move and all main navigation routes', async () => {
+  const html = await readFile(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map();
+  function node() {
+    return {
+      value: '', hidden: false, children: [], events: {}, dataset: {}, attributes: {},
+      classList: { toggle() {} }, width: 440, height: 376, clientWidth: 0,
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; },
+      addEventListener(name, callback) { (this.events[name] ??= []).push(callback); },
+      setAttribute(name, value) { this.attributes[name] = String(value); },
+      focus() {}, reset() {}, checkValidity() { return true; }, reportValidity() { return true; },
+      showModal() { this.open = true; },
+      close() { this.open = false; for (const callback of this.events.close ?? []) callback(); },
+      click() {
+        for (const callback of this.events.click ?? []) callback({ target: this });
+        this.onclick?.({ target: this });
+      },
+      getContext() { return new Proxy({}, { get: (target, key) => target[key] ?? (() => {}), set: (target, key, value) => (target[key] = value, true) }); },
+    };
+  }
+  for (const match of html.matchAll(/<\w+\b[^>]*\bid="([^"]+)"[^>]*>/g)) {
+    assert.ok(!nodes.has(match[1]), 'Duplicate ID: ' + match[1]);
+    const element = node();
+    element.hidden = /\bhidden\b/.test(match[0]);
+    nodes.set(match[1], element);
+  }
+  const get = id => {
+    assert.ok(nodes.has(id), 'Missing element: ' + id);
+    return nodes.get(id);
+  };
+  get('library-type').value = 'All';
+  get('exercise-type').value = 'strength';
+  const brand = node();
+  const stretchBack = node();
+  const finishBack = node();
+  const exerciseTab = node();
+  exerciseTab.dataset.fitness = 'exercises';
+  const customTab = node();
+  customTab.dataset.fitness = 'custom';
+  const root = node();
+  const meta = node();
+  const date = new Date().toISOString();
+  const saved = { version: 1, entries: [{ id: 'existing', date, movement: 'pushup', sets: 1, reps: 20 }],
+    routines: [{ id: 'saved', name: 'Morning', type: 'strength', items: ['pushup'] }],
+    steps: {}, profile: { name: 'Sample', setup: true } };
+  const storage = new Map([['stretch-fitness-v1', JSON.stringify(saved)]]);
+  const original = new Map();
+  const registration = { waiting: null, addEventListener() {}, async update() {} };
+  let registered;
+  const globals = {
+    document: {
+      documentElement: root, hidden: false, getElementById: get, createElement: node,
+      querySelector: () => meta,
+      querySelectorAll: selector => ({
+        '[data-home]': [brand, get('nav-home')],
+        '[data-stretch]': [stretchBack, finishBack],
+        '[data-fitness]': [exerciseTab, customTab],
+      })[selector] ?? [],
+      addEventListener() {},
+    },
+    window: { addEventListener() {}, scrollTo() {}, confirm: () => false },
+    navigator: { language: 'en', serviceWorker: {
+      async register(path) { registered = path; return registration; },
+      addEventListener() {}, controller: null,
+    } },
+    localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
+    Option: function (label, value) { Object.assign(this, { label, value }); },
+    matchMedia: () => ({ matches: false }), getComputedStyle: () => ({ getPropertyValue: () => '#123456' }),
+    setInterval: () => 1,
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    original.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  }
+  try {
+    // This uses the genuine static imports and exports, with no rewritten imports.
+    await import('./app.js');
+    assert.equal(registered, './sw.js');
+    assert.ok(get('home-title').textContent);
+    const screen = (buttonId, screenId, panelId) => {
+      get(buttonId).click();
+      assert.equal(get(screenId).hidden, false, buttonId);
+      if (panelId) assert.equal(get(panelId).hidden, false, buttonId);
+    };
+    screen('browse-library', 'library');
+    assert.ok(get('library-list').children.length);
+    screen('library-exercises', 'fitness', 'fitness-exercises');
+    assert.ok(get('exercise-list').children.length);
+    get('exercise-list').children.find(row => row.textContent.startsWith('Push-up')).click();
+    assert.equal(get('exercise-card').open, true);
+    get('exercise-close').click();
+    customTab.click();
+    assert.equal(get('fitness-custom').hidden, false);
+    get('editor-back').click();
+    assert.equal(get('fitness-strength').hidden, false);
+    screen('strength-library', 'fitness', 'fitness-exercises');
+    exerciseTab.click();
+    screen('nav-home', 'home');
+    screen('quick-stretch', 'stretch');
+    get('presets').children[0].click();
+    assert.equal(get('preview').hidden, false);
+    stretchBack.click();
+    assert.equal(get('stretch').hidden, false);
+    screen('stretch-library', 'library');
+    screen('nav-home', 'home');
+    screen('quick-stretch', 'stretch');
+    screen('stretch-custom', 'fitness', 'fitness-custom');
+    screen('editor-back', 'stretch');
+    screen('nav-home', 'home');
+    screen('browse-fitness', 'fitness', 'fitness-strength');
+    get('strength-routines').children[0].click();
+    assert.equal(get('fitness-routine').hidden, false);
+    get('saved-routine-start').click();
+    assert.equal(get('exercise-card').open, true);
+    get('exercise-close').click();
+    screen('saved-routine-back', 'fitness', 'fitness-strength');
+    screen('strength-custom', 'fitness', 'fitness-custom');
+    screen('editor-back', 'fitness', 'fitness-strength');
+    screen('nav-home', 'home');
+    screen('quick-cardio', 'fitness', 'fitness-cardio');
+    get('quick-activity').click();
+    assert.equal(get('activity-card').open, true);
+    get('close-activity').click();
+    screen('nav-history', 'fitness', 'fitness-history');
+    assert.ok(get('history-list').children.length);
+    screen('history-open-weight', 'fitness', 'fitness-weight');
+    get('history-weight').click();
+    assert.equal(get('weight-card').open, true);
+    get('close-weight').click();
+    screen('weight-progress', 'fitness', 'fitness-progress');
+    screen('nav-progress', 'fitness', 'fitness-progress');
+    brand.click();
+    assert.equal(get('home').hidden, false);
+    screen('quick-weight', 'fitness', 'fitness-weight');
+    screen('nav-home', 'home');
+    get('open-steps').click();
+    assert.equal(get('steps-card').open, true);
+    get('close-steps').click();
+    get('options').click();
+    assert.equal(get('options-card').open, true);
+    assert.equal(get('profile-name').value, 'Sample');
+    get('options-card').close();
+    assert.deepEqual(JSON.parse(storage.get('stretch-fitness-v1')), saved);
+  } finally {
+    for (const [key, descriptor] of original) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+  }
+});
+
+test('startup recovery handles a broken module without altering saved records', async () => {
+  const html = await readFile(new URL('./index.html', import.meta.url), 'utf8');
+  const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
+  const nodes = new Map();
+  const get = id => {
+    if (!nodes.has(id)) nodes.set(id, {
+      hidden: true, events: {}, focus() {},
+      addEventListener(name, callback) { this.events[name] = callback; },
+    });
+    return nodes.get(id);
+  };
+  const messages = [];
+  const handlers = {};
+  let reloaded = false;
+  await runInNewContext(script.replace("import('./app.js')",
+    "Promise.reject(new SyntaxError('missing importRoutineShare'))"), {
+    document: { getElementById: get, querySelector: get },
+    localStorage: { getItem: () => 'en', setItem() { assert.fail('Startup recovery must not change user data'); } },
+    navigator: { language: 'en', serviceWorker: {
+      async register() {
+        return { async update() {}, waiting: { postMessage: message => messages.push(message.type) } };
+      },
+      addEventListener(name, callback) { handlers[name] = callback; },
+    } },
+    location: { reload() { reloaded = true; } },
+    console: { error() {} },
+  });
+  assert.equal(get('startup-error').hidden, false);
+  assert.equal(get('main-nav').hidden, true);
+  assert.equal(get('startup-title').textContent, 'Move could not start');
+  await get('startup-retry').events.click();
+  assert.deepEqual(messages, ['APPLY_UPDATE']);
+  handlers.controllerchange();
+  assert.equal(reloaded, true);
 });

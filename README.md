@@ -34,7 +34,9 @@ Edit `routines.js` to change the move definitions, order, and timing. A paired m
 3. Launch from the home screen. After the first online load, close the app, switch on airplane mode, and reopen it. Start a routine, lock the phone or switch apps, and check that it returns paused. Check that the screen stays on during an active session and the optional chime plays during the final seconds of a hold.
 
 
-## Version 15.1
+## Version 15.2
+
+- The service worker verifies the exact contents of all 16 application files before accepting a new release. An incomplete upload cannot replace the last verified offline cache. If startup fails, the page offers an update check while keeping local records intact.
 
 - Saved routines end with a completion screen showing elapsed session time and the sets, repetitions, holds and weights actually logged. Skipped movements are counted separately.
 
@@ -42,7 +44,7 @@ Edit `routines.js` to change the move definitions, order, and timing. A paired m
 - First use offers optional personalisation. Existing preferences and records are retained.
 - The exercise library includes additional resistance bands, barbells, kettlebells, pull-up bars, cable and gym machines. Exercises without drawings have written cues. Create, edit or archive your own movements, and add persistent setup notes to cards. Archived movements remain usable through saved routines and history.
 - Routine files contain a routine's structure, planned sets or holds, and only the required custom exercise definitions. Import creates new local IDs for the routine and its custom definitions. Sharing a preset creates an editable step-by-step stretch routine with its hold durations. Full backups are separate and contain personal information.
-- Release procedure. Update the displayed version in index.html and cache name in sw.js together. Add every new runtime file to the service worker cache list. Run the tests and preview the version on a fresh browser origin. After deployment approval, upload all changed runtime files together, including i18n.js. Wait for the Pages action to succeed and use Settings to check for updates. On the first transition from version 14, close every open copy of Move and reopen it.
+- Release procedure. Update the displayed version in index.html, the version translation in i18n.js and releaseVersion in sw.js together. Add every new runtime file to releaseHashes in sw.js. Run `node release-check.mjs --write` after completing all app changes, then `node release-check.mjs` and `node --test tests.mjs`. Preview the version on a fresh browser origin. After deployment approval, upload all 16 runtime files, sw.js and .nojekyll together in a single commit. Wait for the Pages action to succeed, close every open copy of Move, and reopen it. Verify the version in Settings. Keep browser site data intact during updates.
 
 ## Installation en français
 

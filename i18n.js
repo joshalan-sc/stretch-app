@@ -164,7 +164,7 @@ const french = {
   entry: 'entrée', entries: 'entrées', set: 'série', sets: 'séries',
   'If the language changed, reopen Move to apply it.': 'Si la langue a changé, rouvrez Move pour l’appliquer.',
   'Restore profile and preferences from this backup? Your current profile and preferences will be replaced.': 'Restaurer le profil et les préférences de cette sauvegarde ? Vos préférences et votre profil actuels seront remplacés.',
-  'Version 15.1 · Release 15.1': 'Version 15.1 · Édition 15.1',
+  'Version 15.2 · Release 15.2': 'Version 15.2 · Édition 15.2',
 };
 
 const movementTranslations = {
