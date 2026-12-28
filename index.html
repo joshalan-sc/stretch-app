@@ -88,6 +88,10 @@
     <button id="nav-history" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-history"/></svg>History</button>
     <button id="nav-progress" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-progress"/></svg>Progress</button>
   </nav>
+  <div id="update-banner" class="surface-card update-banner" hidden>
+    <p id="update-notice" role="status"></p>
+    <div class="fitness-nav"><button id="update-now" type="button" class="primary">Update now</button><button id="update-later" type="button">Later</button></div>
+  </div>
   <main>
     <section id="home" aria-labelledby="home-title">
       <h1 id="home-title" tabindex="-1"></h1>
@@ -111,7 +115,7 @@
         </div>
         <p id="today-status" role="status"></p>
         <p id="routine-import-status" role="status"></p>
-        <p id="update-notice" role="status" hidden></p>
+        
       </div>
     </section>
     <section id="stretch" hidden aria-labelledby="stretch-presets-title">
@@ -148,15 +152,24 @@
           <button id="saved-routine-start" type="button" class="primary">Start</button>
           <button id="saved-routine-edit" type="button">Edit routine</button>
           <button id="share-routine" type="button">Export routine</button>
+          <button id="delete-routine" type="button">Delete routine</button>
           <button id="saved-routine-back" type="button">Back to routines</button>
         </div>
       </div>
+      <div id="fitness-freestyle" hidden>
+        <p><span>Elapsed time</span> <strong id="freestyle-time"></strong></p>
+        <p id="freestyle-status" role="status"></p>
+        <ul id="freestyle-items" class="fitness-list"></ul>
+        <div class="fitness-nav"><button id="freestyle-add" type="button">Add exercise</button><button id="freestyle-save" type="button" class="primary">Save workout</button><button id="freestyle-save-routine" type="button">Save workout and create routine</button><button id="freestyle-discard" type="button">Discard workout</button></div>
+      </div>
       <div id="fitness-strength" hidden>
+        <button id="freestyle-start" type="button" class="primary">Start freestyle workout</button>
         <div class="fitness-nav"><button id="strength-library" type="button">Library</button><button id="strength-custom" type="button">Create custom routine</button><button id="strength-import" type="button">Import routine</button></div>
         <div id="strength-routines" class="fitness-list"></div>
         <p id="strength-empty">No saved strength routines yet.</p>
       </div>
       <div id="fitness-exercises">
+        <button id="freestyle-back" type="button" hidden>Back to workout</button>
         <div class="fitness-fields">
           <label>Equipment<select id="exercise-equipment"><option value="">All</option><option>Bodyweight</option><option>Dumbbells</option><option>Resistance band</option></select></label>
           <label>Body area<select id="exercise-area"><option value="">All</option></select></label>
@@ -220,6 +233,7 @@
           <label>Show<select id="history-filter"><option value="">All activity</option></select></label>
           <label>Date range<select id="history-range"><option value="">All dates</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select></label>
         </div>
+        <div id="workout-history"></div>
         <ul id="history-list" class="fitness-list"></ul>
       </div>
       <div id="fitness-progress" hidden>
@@ -251,12 +265,13 @@
       <div class="session-top"><span id="session-name"></span><button type="button" id="end">End</button></div>
       <progress id="progress" aria-label="Routine progress" max="1" value="0"></progress>
       <div class="step" aria-live="polite">
-        <p id="phase" class="phase"></p>
+        <p id="session-exercise-progress" class="phase"></p>
         <h1 id="step-title" tabindex="-1"></h1>
-        <p id="cue"></p>
-        <p id="session-setup-note" hidden></p>
       </div>
       <canvas id="figure" width="440" height="376" aria-hidden="true"></canvas>
+      <p id="cue"></p>
+      <p id="session-setup-note" hidden></p>
+      <p id="phase" class="phase" role="status"></p>
       <div class="clock" id="countdown" role="timer" aria-label="Time remaining"></div>
       <p id="next"></p>
       <div class="actions">
@@ -456,7 +471,7 @@
     <p>Move is a free personal movement journal, exercise guide and progress tracker. It has no ads or registration. Your records stay in this browser. Export a backup before clearing site data or changing devices.</p>
     <p>Routine files include movement names, structure and required custom definitions. Full backups contain your personal records and preferences. Use History to delete activity and weight entries. Clearing browser storage removes local records.</p>
     <p>To install, open Move in your mobile browser and choose Install app or Add to Home Screen from its menu. On iPhone, use Safari's Share menu and Add to Home Screen.</p>
-    <p id="app-version">Version 15.2 &middot; Release 15.2</p>
+    <p id="app-version">Version 15.3 &middot; Release 15.3</p>
     <button id="check-update" type="button">Check for updates</button>
     <button id="apply-update" type="button" hidden>Apply update</button>
     <p id="update-status" role="status"></p>

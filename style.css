@@ -332,3 +332,20 @@ textarea {
 #main-nav button { overflow-wrap: anywhere; }
 #ride-name { text-align: left; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.update-banner { max-width: 37rem; margin: .6rem auto 0; padding: .5rem 1rem; }
+.update-banner p { margin: 0; }
+.update-banner .fitness-nav { margin-block: .4rem 0; }
+#session-exercise-progress { margin: .2rem 0; }
+#step-title { font-size: clamp(1.7rem, 7vw, 2.8rem); margin: .25rem 0; }
+#figure { width: min(100%, 300px, 35svh); }
+#session #cue, #session-setup-note, #session #next { margin: .35rem auto; }
+#session #phase, #exercise-side-phase { margin: .45rem 0 .25rem; font-weight: 750; color: var(--accent); }
+#session .actions, #exercise-form > .fitness-nav { position: sticky; bottom: 0; background: var(--paper); padding-block: .35rem; z-index: 1; }
+#exercise-title { font-size: clamp(1.65rem, 6vw, 2.4rem); }
+.exercise-diagrams figure { width: min(100%, 13rem); }
+#exercise-clock { font-size: clamp(3rem, 12vw, 4.5rem); }
+#workout-history details { margin: .5rem 0; }
+#freestyle-time { font-variant-numeric: tabular-nums; font-size: 1.65rem; }
+body:has(#session:not([hidden])) > :is(header, #main-nav, #update-banner) { display: none; }
+body:has(#session:not([hidden])) > main { padding-top: max(.6rem, env(safe-area-inset-top)); }

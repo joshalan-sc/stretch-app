@@ -27,6 +27,8 @@ The plank and bridge variations draw on [Mayo Clinic’s core-strength exercise 
 
 Edit `routines.js` to change the move definitions, order, and timing. A paired move expands to two holds, with a five-second switch. Each preset includes every changeover in its total. Run `node --test tests.mjs` to check the totals and timer. Increment the cache version in `sw.js` whenever you change a bundled file. The worker prepares new files in a separate cache. Settings shows the version, checks for updates and can apply a waiting update when the current session is saved and only one Move window is open. Alternatively, close all Move windows and reopen; the old cache is removed on activation. No personal data is stored in the application cache.
 
+Timed presets start with five seconds to prepare. The preview includes that time, and History records time spent holding. In saved and freestyle workouts, start the timer on a timed card to begin its preparation period. Repetition-based cards stay ready for manual logging.
+
 ## GitHub Pages and Android install
 
 1. After you approve publishing, put the project files at the root of a GitHub repository. Under **Settings → Pages**, choose **Deploy from a branch**, select the branch and **/ (root)**, then save. Use the resulting HTTPS project URL. [GitHub Pages publishing guide](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
@@ -34,7 +36,15 @@ Edit `routines.js` to change the move definitions, order, and timing. A paired m
 3. Launch from the home screen. After the first online load, close the app, switch on airplane mode, and reopen it. Start a routine, lock the phone or switch apps, and check that it returns paused. Check that the screen stays on during an active session and the optional chime plays during the final seconds of a hold.
 
 
-## Version 15.2
+## Version 15.3
+
+- Start a freestyle workout in Strength, add exercises as you go, and edit or remove entries before saving. Completed sessions appear together in History. Each exercise still feeds its own progress graph. Daily activity duration uses the session's elapsed time once.
+- Unfinished freestyle sessions are saved in this browser and resume from Strength. Elapsed time continues while the app is closed. Backups include completed sessions and can restore an unfinished draft when the receiving browser has no current draft.
+- Create an editable routine when saving a freestyle workout or from its History entry. The draft carries over movements, order, sets, reps, hold length and side choice. Recorded loads remain in History. Freeform rest periods have no recorded targets.
+- The app checks for updates at launch, when it returns to view and when it reconnects. Choose **Update now** or **Later**. Settings retains the manual check and install buttons. Finish the current workout or stopwatch before updating. If another Move window is open, close it and retry.
+- The shared illustration renderer uses outlined joints, a two-tone outfit and contrasting near and far limbs. The six [illustration samples](illustration-samples.svg) show the same renderer in light and dark. There are 26 illustrated stretch-library movements and 39 illustrated exercise cards. The 19 exercises with written guidance only remain candidates for manual illustration work.
+
+Illustration review queue. Band pull-apart, resistance band curl and chest press, barbell squat, deadlift, bench press and bent-over row, kettlebell goblet squat and deadlift, pull-up, dead hang, seated cable row, cable triceps pushdown, lat pulldown, leg press, seated leg curl, machine chest press, step-up and stability ball hamstring curl.
 
 - The service worker verifies the exact contents of all 16 application files before accepting a new release. An incomplete upload cannot replace the last verified offline cache. If startup fails, the page offers an update check while keeping local records intact.
 
@@ -44,7 +54,7 @@ Edit `routines.js` to change the move definitions, order, and timing. A paired m
 - First use offers optional personalisation. Existing preferences and records are retained.
 - The exercise library includes additional resistance bands, barbells, kettlebells, pull-up bars, cable and gym machines. Exercises without drawings have written cues. Create, edit or archive your own movements, and add persistent setup notes to cards. Archived movements remain usable through saved routines and history.
 - Routine files contain a routine's structure, planned sets or holds, and only the required custom exercise definitions. Import creates new local IDs for the routine and its custom definitions. Sharing a preset creates an editable step-by-step stretch routine with its hold durations. Full backups are separate and contain personal information.
-- Release procedure. Update the displayed version in index.html, the version translation in i18n.js and releaseVersion in sw.js together. Add every new runtime file to releaseHashes in sw.js. Run `node release-check.mjs --write` after completing all app changes, then `node release-check.mjs` and `node --test tests.mjs`. Preview the version on a fresh browser origin. After deployment approval, upload all 16 runtime files, sw.js and .nojekyll together in a single commit. Wait for the Pages action to succeed, close every open copy of Move, and reopen it. Verify the version in Settings. Keep browser site data intact during updates.
+- Release procedure. Update the displayed version in index.html, the version translation in i18n.js and releaseVersion in sw.js together. Add every new runtime file to releaseHashes in sw.js. Run `node release-check.mjs --write` after completing all app changes, then `node release-check.mjs` and `node --test tests.mjs`. The tests serve the release under `/stretch-app/` and check its actual bytes, import graph and navigation. In a real browser, verify a fresh install and an update from the previous release, including a deferred update, preserved records and offline reopening. After deployment approval, upload all 16 runtime files, sw.js and .nojekyll in one commit. Confirm the Pages action succeeds, then check the version in Settings. Keep browser site data intact.
 
 ## Installation en français
 

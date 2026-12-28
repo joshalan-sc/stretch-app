@@ -15,7 +15,7 @@ const shapes = {
   reach: {3:[80,30,85,8], 4:[120,30,115,8]},
   side: {0:[85,33], 1:[91,55], 3:[69,42,61,23], 4:[102,30,82,10]},
   chest: {3:[72,66,50,53], 4:[128,66,150,53]},
-  calf: {0:[118,29], 1:[111,54], 3:[120,77,137,87], 4:[125,76,141,85], 5:[124,128,135,163], 6:[79,129,56,163]},
+  calf: {0:[117,27], 1:[111,52], 2:[98,102], 3:[126,73,148,63], 4:[134,78,157,72], 5:[132,126,133,160], 6:[76,132,52,160]},
   neck: {0:[87,29]},
   shoulder: {3:[99,67,133,61], 4:[127,86,111,65]},
   wrist: {3:[76,75,53,78], 4:[100,82,57,81]},
@@ -54,7 +54,7 @@ export function drawPose(canvas, pose, side, lying, frame) {
     ctx.translate(200, 0);
     ctx.scale(-1, 1);
   }
-  const [head, neck, hip, a, b, c, d] = (lying ? floor : upright)
+  const [head, neck, hip, farArm, nearArm, farLeg, nearLeg] = (lying ? floor : upright)
     .map((point, index) => (frame?.joints ?? shapes[pose])?.[index] ?? point);
   function line(color, width, ...points) {
     ctx.strokeStyle = colors.getPropertyValue(color).trim();
@@ -67,14 +67,41 @@ export function drawPose(canvas, pose, side, lying, frame) {
     ctx.stroke();
   }
   if (frame?.support) line('--figure-alt', 4, ...frame.support);
-  line('--figure-alt', 8, hip, c.slice(0, 2), c.slice(2));
-  line('--figure', 9, hip, d.slice(0, 2), d.slice(2));
-  line('--figure-alt', 7, neck, a.slice(0, 2), a.slice(2));
-  line('--figure', 19, neck, hip);
-  line('--figure', 7, neck, b.slice(0, 2), b.slice(2));
+  if (frame?.band) {
+    line('--paper', 5, ...frame.band);
+    line('--accent', 2, ...frame.band);
+  }
+  // Shape the shirt and shorts first, then outline near limbs where they cross the far limbs.
+  const joint = (point, radius, color) => {
+    ctx.fillStyle = colors.getPropertyValue(color).trim();
+    ctx.beginPath();
+    ctx.arc(...point, radius, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  function limb(origin, coords, width, shade, leg = false) {
+    const bend = coords.slice(0, 2);
+    const end = coords.slice(2);
+    line('--paper', width + 3, origin, bend, end);
+    line(shade, width, origin, bend, end);
+    joint(bend, width / 2, shade);
+    joint(end, width / 2, shade);
+    if (leg && (end[1] >= 146 || !lying)) {
+      const outward = !lying ? (end[0] < hip[0] ? -1 : 1) : 1;
+      line('--paper', width + 2, end, [end[0] + 8 * outward, end[1] + 2]);
+      line(shade, width - 1, end, [end[0] + 8 * outward, end[1] + 2]);
+    }
+  }
+  limb(hip, farLeg, 10, '--figure-alt', true);
+  limb(neck, farArm, 8, '--figure-alt');
+  limb(hip, nearLeg, 11, '--figure', true);
+  line('--figure-alt', 7, head, neck);
+  line('--paper', 23, neck, hip);
+  line('--accent', 19, neck, hip);
+  line('--figure-alt', 13, hip, [hip[0] + (neck[0] - hip[0]) * .24, hip[1] + (neck[1] - hip[1]) * .24]);
+  limb(neck, nearArm, 9, '--figure');
   ctx.fillStyle = colors.getPropertyValue('--figure').trim();
   ctx.beginPath();
-  ctx.arc(...head, 12, 0, Math.PI * 2);
+  ctx.arc(...head, 11, 0, Math.PI * 2);
   ctx.fill();
   for (const [x, y, angle = 0] of frame?.weights ?? []) {
     ctx.save();

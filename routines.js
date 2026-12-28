@@ -26,10 +26,11 @@ const presets = [
 
 export const changeSeconds = 5;
 
-export function holdSteps(seconds, choice = '') {
+export function holdSteps(seconds, choice = '', prepare = false) {
   const hold = side => ({ kind: 'hold', seconds, side });
-  if (choice !== 'Both') return [hold(choice)];
-  return [hold('Left'), { kind: 'change', name: 'Switch sides', seconds: changeSeconds, side: 'Right' }, hold('Right')];
+  const ready = prepare ? [{ kind: 'change', name: 'Get ready', seconds: changeSeconds, side: choice === 'Both' ? 'Left' : choice }] : [];
+  if (choice !== 'Both') return [...ready, hold(choice)];
+  return [...ready, hold('Left'), { kind: 'change', name: 'Switch sides', seconds: changeSeconds, side: 'Right' }, hold('Right')];
 }
 
 export function sideCue(cue, side) {
@@ -45,12 +46,12 @@ export function buildRoutine({ name, minutes, sequence }, catalog = moves) {
     }));
   });
   const steps = holds.flatMap((hold, index) => {
-    if (!index) return [hold];
+    if (!index) return [{ ...hold, exerciseName: hold.name, kind: 'change', name: 'Get ready', seconds: changeSeconds }, hold];
     const previous = holds[index - 1];
     const name = previous.pose === hold.pose && previous.side === 'Left' && hold.side === 'Right' ? 'Switch sides'
       : previous.position === 'standing' && hold.position !== 'standing' ? 'Move to the floor'
       : previous.position !== 'standing' && hold.position === 'standing' ? 'Stand up' : 'Get ready';
-    return [{ ...hold, kind: 'change', name, seconds: changeSeconds }, hold];
+    return [{ ...hold, exerciseName: hold.name, kind: 'change', name, seconds: changeSeconds }, hold];
   });
   return { name, minutes, sequence, holds, steps };
 }

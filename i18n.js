@@ -164,7 +164,22 @@ const french = {
   entry: 'entrée', entries: 'entrées', set: 'série', sets: 'séries',
   'If the language changed, reopen Move to apply it.': 'Si la langue a changé, rouvrez Move pour l’appliquer.',
   'Restore profile and preferences from this backup? Your current profile and preferences will be replaced.': 'Restaurer le profil et les préférences de cette sauvegarde ? Vos préférences et votre profil actuels seront remplacés.',
-  'Version 15.2 · Release 15.2': 'Version 15.2 · Édition 15.2',
+  'Version 15.3 · Release 15.3': 'Version 15.3 · Édition 15.3',
+  Exercise: 'Exercice', 'Update now': 'Mettre à jour', Later: 'Plus tard',
+  'Freestyle workout': 'Séance libre', 'Start freestyle workout': 'Démarrer une séance libre',
+  'Resume freestyle workout': 'Reprendre la séance libre', 'Add exercise': 'Ajouter un exercice',
+  'Back to workout': 'Retour à la séance', 'Save workout': 'Enregistrer la séance',
+  'Save workout and create routine': 'Enregistrer et créer une routine',
+  'Create routine from workout': 'Créer une routine à partir de la séance',
+  'Discard workout': 'Abandonner la séance', 'Discard this unfinished workout?': 'Abandonner cette séance inachevée ?',
+  'Could not recover the unfinished workout.': 'Impossible de récupérer la séance inachevée.',
+  'Workout saved.': 'Séance enregistrée.', 'Invalid workout sessions.': 'Séances invalides.',
+  'Enter valid exercise measurements.': 'Saisissez des mesures valides.',
+  'Planned repetitions': 'Répétitions prévues',
+  'Skip preparation': 'Passer la préparation',
+  'Delete routine': 'Supprimer la routine', 'Delete this routine?': 'Supprimer cette routine ?',
+  'Routine deleted.': 'Routine supprimée.', 'Invalid unfinished workout.': 'Séance inachevée invalide.',
+  'Unfinished workout restored.': 'Séance inachevée restaurée.',
 };
 
 const movementTranslations = {

@@ -3,28 +3,37 @@ import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { webcrypto } from 'node:crypto';
+import { createServer } from 'node:http';
 import { routines, holdSteps, sideCue, buildRoutine } from './routines.js';
 import { movements, mergeBackup, readBackup, activityTypes, activityLabels, presetTypes, localDay, localTime, activeWeight, saveWeight, addActivity, makeRoutineShare, importRoutineShare } from './fitness-data.js';
 import { t, locale, movementName, movementCue, translateStatic, languagePreference, tagsLabel, missingMovementTranslations, resolveLanguage } from './i18n.js';
 import { exercises, swapGroups } from './exercises.js';
 import { exercisePoses } from './exercise-poses.js';
+import { drawPose } from './poses.js';
 import { measurementPoints, timedActivityByDay, valueScale } from './progress-charts.js';
 import { areas, stretches, stretchesFor } from './library.js';
 import { createTimer } from './timer.js';
 
-for (const [index, expected] of [300, 600, 900].entries()) {
+for (const [index, expected] of [305, 605, 905].entries()) {
   const { minutes, holds, steps } = routines[index];
 
   test(minutes + ' minute preset totals and transitions', () => {
     assert.equal(steps.reduce((sum, step) => sum + step.seconds, 0), expected);
-    assert.equal(steps.length, holds.length * 2 - 1);
+    assert.equal(steps.length, holds.length * 2);
     assert.ok(holds.filter(hold => hold.seconds === 30).length > holds.length / 2);
     const floor = holds.findIndex(hold => hold.position === 'lying');
     assert.ok(floor > 0);
     assert.ok(holds.slice(floor).every(hold => hold.position === 'lying'));
     assert.equal(steps.filter(step => step.name === 'Move to the floor').length, 1);
     steps.forEach((step, index) => {
-      if (index % 2 === 0) {
+      if (index === 0) {
+        assert.equal(step.name, 'Get ready');
+        assert.equal(step.kind, 'change');
+        assert.equal(step.seconds, 5);
+        assert.equal(step.pose, steps[1].pose);
+        return;
+      }
+      if (index % 2 === 1) {
         assert.equal(step.kind, 'hold');
         return;
       }
@@ -59,13 +68,13 @@ test('pause holds the current position through time away, then resumes from it',
   let time = 0;
   const timer = createTimer(routines[0].steps, () => time);
   timer.resume();
-  time = 12000;
+  time = 2000;
   timer.pause();
   time += 90000;
-  assert.deepEqual(timer.read(), { index: 0, seconds: 18, running: false });
+  assert.deepEqual(timer.read(), { index: 0, seconds: 3, running: false });
   timer.resume();
-  time += 18000;
-  assert.deepEqual(timer.read(), { index: 1, seconds: 5, running: true });
+  time += 3000;
+  assert.deepEqual(timer.read(), { index: 1, seconds: 30, running: true });
 });
 
 test('skip gives the following phase its full time and preserves pause', () => {
@@ -74,11 +83,51 @@ test('skip gives the following phase its full time and preserves pause', () => {
   timer.resume();
   time += 1600;
   timer.skip();
-  assert.deepEqual(timer.read(), { index: 1, seconds: 5, running: true });
+  assert.deepEqual(timer.read(), { index: 1, seconds: 30, running: true });
   timer.pause();
   timer.skip();
   time += 50000;
-  assert.deepEqual(timer.read(), { index: 2, seconds: 25, running: false });
+  assert.deepEqual(timer.read(), { index: 2, seconds: 5, running: false });
+});
+
+test('pause just after preparation preserves the elapsed part of the hold', () => {
+  let time = 0;
+  const timer = createTimer(routines[0].steps, () => time);
+  timer.resume();
+  time = 6500;
+  timer.pause();
+  assert.deepEqual(timer.read(), { index: 1, seconds: 29, running: false });
+  time += 60000;
+  timer.resume();
+  time += 28500;
+  assert.deepEqual(timer.read(), { index: 2, seconds: 5, running: true });
+});
+
+test('release assets load with correct byte checksums at a GitHub Pages-style subdirectory', async context => {
+  const worker = await readFile(new URL('./sw.js', import.meta.url), 'utf8');
+  const hashes = JSON.parse(worker.match(/const releaseHashes = (\{[\s\S]*?\});/)[1]);
+  const files = new Map(await Promise.all(Object.keys(hashes).map(async path =>
+    [path.slice(2), await readFile(new URL(path, import.meta.url))])));
+  const server = createServer((request, response) => {
+    const path = request.url.startsWith('/stretch-app/') ? request.url.slice('/stretch-app/'.length) || 'index.html' : null;
+    if (!files.has(path)) { response.writeHead(404).end(); return; }
+    if (path.endsWith('.js')) response.setHeader('Content-Type', 'text/javascript');
+    response.end(files.get(path));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  context.after(() => new Promise(resolve => server.close(resolve)));
+  const url = 'http://127.0.0.1:' + server.address().port + '/stretch-app/';
+  await Promise.all(Object.entries(hashes).map(async ([path, hash]) => {
+    const response = await fetch(new URL(path, url));
+    assert.equal(response.status, 200, path);
+    if (path.endsWith('.js')) assert.equal(response.headers.get('content-type'), 'text/javascript');
+    const digest = await webcrypto.subtle.digest('SHA-256', await response.arrayBuffer());
+    assert.equal(Buffer.from(digest).toString('hex'), hash, path);
+  }));
+  assert.equal((await fetch(new URL('Fitness-data.js', url))).status, 404);
 });
 
 test('worker caches the local app shell and serves a GitHub Pages project path offline', async () => {
@@ -112,7 +161,7 @@ test('worker caches the local app shell and serves a GitHub Pages project path o
     },
     caches: {
       async open() { return cache; },
-      async keys() { return ['stretch-app:' + scope + ':v0', 'unrelated-cache']; },
+      async keys() { return ['stretch-app:' + scope + ':v15.2:previous', 'unrelated-cache']; },
       async delete(key) { deleted.push(key); },
     },
     URL, Request, crypto: webcrypto,
@@ -122,14 +171,14 @@ test('worker caches the local app shell and serves a GitHub Pages project path o
   listeners.install({ waitUntil(promise) { task = promise; } });
   await assert.rejects(task, /Release file does not match:.*fitness-data\.js/);
   assert.equal(deleted.length, 1);
-  assert.ok(deleted[0].startsWith('stretch-app:' + scope + ':v15.2:'));
+  assert.ok(deleted[0].startsWith('stretch-app:' + scope + ':v15.3:'));
   deleted.length = 0;
   staleDataModule = false;
   listeners.install({ waitUntil(promise) { task = promise; } });
   await task;
   listeners.activate({ waitUntil(promise) { task = promise; } });
   await task;
-  assert.deepEqual(deleted, ['stretch-app:' + scope + ':v0']);
+  assert.deepEqual(deleted, ['stretch-app:' + scope + ':v15.2:previous']);
   const apply = () => listeners.message({ data: { type: 'APPLY_UPDATE' },
     source: { id: 'one', postMessage: value => messages.push(value.type) },
     waitUntil(promise) { task = promise; } });
@@ -259,6 +308,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
       showModal() { this.open = true; },
       close() { this.open = false; this.events.close?.(); },
       reset() {},
+      focus() {},
       checkValidity() { return true; },
       reportValidity() { return true; },
     };
@@ -320,6 +370,10 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   assert.equal(get('exercise-side').value, 'Both');
   get('exercise-seconds').value = '30';
   get('exercise-timer-toggle').onclick();
+  assert.equal(get('exercise-side-phase').textContent, 'Get ready');
+  assert.equal(get('exercise-clock').textContent, '0:05');
+  time += 5000;
+  tick();
   assert.equal(get('exercise-side-phase').textContent, 'Left side');
   time += 30000;
   tick();
@@ -335,7 +389,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   assert.equal(get('fitness-complete').hidden, false);
   assert.equal(get('fitness-title').textContent, 'Routine complete');
   assert.equal(get('routine-summary-name').textContent, 'Morning');
-  assert.equal(get('routine-summary-time').textContent, '1:05');
+  assert.equal(get('routine-summary-time').textContent, '1:10');
   assert.equal(get('routine-summary-count').textContent, '2 movements logged');
   assert.equal(get('routine-summary-items').children[0].children[0].textContent, 'Knee push-up');
   assert.equal(get('routine-summary-items').children[0].children[1].textContent, '2 sets × 10 reps');
@@ -535,7 +589,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('routine-form').onsubmit(event);
   const preset = visiblePresets[0];
   assert.equal(preset.name, 'Morning mobility');
-  assert.equal(preset.steps.reduce((sum, step) => sum + step.seconds, 0), 335);
+  assert.equal(preset.steps.reduce((sum, step) => sum + step.seconds, 0), 340);
   assert.equal(updated().presets['5'].sequence.at(-1)[0], 'anklePumps');
   assert.equal(routines[0].name, 'Wake Up');
   assert.ok(html.indexOf('id="main-nav"') < html.indexOf('<main>'));
@@ -570,6 +624,69 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   assert.equal(get('routine-summary-items').children[0].children[1].textContent, '1 set × 20 reps');
   get('exercise-form').onsubmit(event);
   assert.equal(updated().entries.length, priorData.entries.length + 1);
+  get('browse-fitness').events.click();
+  get('freestyle-start').onclick();
+  get('freestyle-add').onclick();
+  get('exercise-list').children.find(row => /^Push-up /.test(row.textContent)).events.click();
+  get('exercise-sets').value = '2';
+  get('exercise-reps').value = '12';
+  get('exercise-form').onsubmit(event);
+  assert.equal(get('freestyle-items').children.length, 1);
+  assert.equal(updated().workouts, undefined);
+  const resumed = initFitness({ show() {}, unlockAudio() {}, playChime() {} });
+  assert.equal(resumed.canReload(), false);
+  get('freestyle-start').onclick();
+  assert.equal(get('freestyle-items').children.length, 1);
+  get('freestyle-items').children[0].children.at(-2).events.click();
+  assert.equal(Number(get('exercise-reps').value), 12);
+  get('exercise-reps').value = '14';
+  get('exercise-form').onsubmit(event);
+  get('freestyle-add').onclick();
+  get('exercise-list').children.find(row => /^Squat /.test(row.textContent)).events.click();
+  get('exercise-sets').value = '1';
+  get('exercise-reps').value = '15';
+  get('exercise-form').onsubmit(event);
+  assert.equal(get('freestyle-items').children.length, 2);
+  get('freestyle-save-routine').onclick();
+  const completedWorkout = updated().workouts[0];
+  assert.equal(completedWorkout.items.length, 2);
+  assert.equal(updated().entries.find(entry => entry.id === completedWorkout.items[0]).reps, 14);
+  assert.equal(get('fitness-custom').hidden, false);
+  get('custom-name').value = 'From workout';
+  get('routine-form').onsubmit(event);
+  const fromWorkout = updated().routines.find(routine => routine.name === 'From workout');
+  assert.deepEqual(fromWorkout.plan, [{ sets: 2, reps: 14 }, { sets: 1, reps: 15 }]);
+  assert.deepEqual(mergeBackup(updated(), updated()).workouts, updated().workouts);
+  get('nav-history').onclick();
+  get('workout-history').children[0].children.at(-1).events.click();
+  assert.equal(get('custom-draft').children.length, 2);
+  get('custom-draft').children[1].children.at(-1).children[0].events.click();
+  get('custom-name').value = 'Reordered copy';
+  get('routine-form').onsubmit(event);
+  assert.deepEqual(updated().routines.find(routine => routine.name === 'Reordered copy').items, ['squat', 'pushup']);
+  assert.deepEqual(updated().workouts[0], completedWorkout);
+  get('strength-routines').children.find(row => row.children[0].textContent === 'Reordered copy').events.click();
+  get('delete-routine').onclick();
+  assert.ok(!updated().routines.some(routine => routine.name === 'Reordered copy'));
+  assert.deepEqual(updated().workouts[0], completedWorkout);
+  const minutesBeforeWorkout = Number.parseFloat(get('today-minutes').textContent);
+  get('freestyle-start').onclick();
+  get('freestyle-add').onclick();
+  get('exercise-list').children.find(row => /^Forearm plank /.test(row.textContent)).events.click();
+  get('exercise-seconds').value = '20';
+  get('exercise-timer-toggle').onclick();
+  assert.equal(get('exercise-side-phase').textContent, 'Get ready');
+  get('exercise-skip').onclick();
+  assert.equal(get('exercise-clock').textContent, '0:20');
+  time += 90000;
+  tick();
+  get('exercise-form').onsubmit(event);
+  const pending = JSON.parse(storage.get('move-freestyle-v1'));
+  assert.equal(readBackup({ ...updated(), freestyleDraft: pending }).freestyleDraft.entries[0].seconds, 20);
+  get('freestyle-save').onclick();
+  assert.equal(updated().workouts.at(-1).seconds, 90);
+  assert.equal(updated().entries.at(-1).seconds, 20);
+  assert.equal(Number.parseFloat(get('today-minutes').textContent), minutesBeforeWorkout + 1.5);
 });
  
 test('progress charts keep irregular measurement dates and group timed activity by local day', () => {
@@ -595,6 +712,41 @@ test('every rep-based exercise has distinct endpoints and holds have one frame',
     if (exercise.illustrated === false) { assert.equal(poses, undefined); assert.ok(exercise.cue); continue; }
     assert.equal(poses.length, exercise.mode === 'reps' ? 2 : 1, exercise.name);
     if (poses.length === 2) assert.notDeepEqual(poses[0][1].joints, poses[1][1].joints, exercise.name);
+  }
+});
+
+test('all existing stretch and strength frames render with distinct limb colours in both themes', () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle');
+  try {
+    for (const [near, far] of [['#253b57', '#6e91b6'], ['#d9e7ff', '#a0b7dc']]) {
+      globalThis.getComputedStyle = () => ({ getPropertyValue: name => ({ '--figure': near, '--figure-alt': far })[name] ?? '#555555' });
+      function render(pose, side, floor, frame) {
+        const colors = new Set();
+        const ctx = new Proxy({ stroke() { colors.add(this.strokeStyle); } },
+          { get: (target, key) => target[key] ?? (() => {}) });
+        drawPose({ width: 424, height: 360, getContext: () => ctx }, pose, side, floor, frame);
+        assert.ok(colors.has(near) && colors.has(far));
+      }
+      for (const stretch of stretches) {
+        for (const side of stretch.side ? ['Left', 'Right'] : ['']) {
+          render(stretch.pose, side, stretch.position !== 'standing');
+        }
+      }
+      for (const [id, frames] of Object.entries(exercisePoses)) {
+        assert.ok(exercises.some(exercise => exercise.id === id));
+        for (const [caption, frame] of frames) {
+          assert.ok(caption);
+          for (const [joint, coordinates] of Object.entries(frame.joints)) {
+            assert.equal(coordinates.length, Number(joint) < 3 ? 2 : 4, id);
+            assert.ok(coordinates.every(Number.isFinite), id);
+          }
+          render(undefined, '', frame.floor, frame);
+        }
+      }
+    }
+  } finally {
+    if (saved) Object.defineProperty(globalThis, 'getComputedStyle', saved);
+    else delete globalThis.getComputedStyle;
   }
 });
 
@@ -711,20 +863,24 @@ test('theme, color scheme and chime controls restore and save their preferences'
   byId('end').handlers.click();
   assert.deepEqual(completed, []);
   byId('start').handlers.click();
-  time += 300000;
+  assert.equal(byId('phase').textContent, 'Get ready');
+  assert.equal(byId('step-title').textContent, 'Overhead reach');
+  assert.equal(byId('countdown').textContent, '0:05');
+  time += 305000;
   tick();
   tick();
-  assert.deepEqual(completed, [['2', 5, 300]]);
-  assert.equal(byId('finished-time').textContent, '5:00');
+  assert.deepEqual(completed, [['2', 5, 260]]);
+  assert.equal(byId('finished-time').textContent, '5:05');
   assert.equal(byId('finished-holds').children.length, routines[0].holds.length);
   byId('presets').children[0].handlers.click();
   byId('start').handlers.click();
+  byId('skip').handlers.click();
   byId('skip').handlers.click();
   time += 270000;
   tick();
   assert.equal(byId('finished-time').textContent, '4:30');
   assert.equal(byId('finished-holds').children.length, routines[0].holds.length - 1);
-  assert.deepEqual(completed, [['2', 5, 300], ['3', 5, 270]]);
+  assert.deepEqual(completed, [['2', 5, 260], ['3', 5, 230]]);
 });
 
 
@@ -782,6 +938,17 @@ test('French catalog covers every built-in movement and preserves custom content
     assert.equal(french.resolveLanguage('device', 'fr-CA'), 'fr');
     assert.equal(french.resolveLanguage('device', 'en-GB'), 'en');
     assert.equal(french.resolveLanguage('en', 'fr-FR'), 'en');
+    for (const file of ['app.js', 'fitness.js']) {
+      const source = await readFile(new URL('./' + file, import.meta.url), 'utf8');
+      const keys = [...source.matchAll(/\bt\((['"])([^'"\n]+)\1\)/g)].map(match => match[2]);
+      for (const key of keys.filter(key => ![' minutes', '→'].includes(key))) {
+        assert.notEqual(french.t(key), key, 'Missing French translation: ' + key);
+      }
+    }
+    for (const key of ['Update now', 'Later', 'Start freestyle workout', 'Resume freestyle workout',
+      'Save workout', 'Save workout and create routine', 'Create routine from workout', 'Planned repetitions']) {
+      assert.notEqual(french.t(key), key, 'Missing French translation: ' + key);
+    }
   } finally { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: original }); }
 });
 
@@ -845,7 +1012,9 @@ test('real ES module graph initializes Move and all main navigation routes', asy
     steps: {}, profile: { name: 'Sample', setup: true } };
   const storage = new Map([['stretch-fitness-v1', JSON.stringify(saved)]]);
   const original = new Map();
-  const registration = { waiting: null, addEventListener() {}, async update() {} };
+  let updateChecks = 0;
+  const updateMessages = [];
+  const registration = { waiting: null, addEventListener() {}, async update() { updateChecks += 1; } };
   let registered;
   const globals = {
     document: {
@@ -876,6 +1045,7 @@ test('real ES module graph initializes Move and all main navigation routes', asy
     // This uses the genuine static imports and exports, with no rewritten imports.
     await import('./app.js');
     assert.equal(registered, './sw.js');
+    assert.ok(updateChecks > 0, 'Startup checks for updates');
     assert.ok(get('home-title').textContent);
     const screen = (buttonId, screenId, panelId) => {
       get(buttonId).click();
@@ -940,6 +1110,19 @@ test('real ES module graph initializes Move and all main navigation routes', asy
     assert.equal(get('options-card').open, true);
     assert.equal(get('profile-name').value, 'Sample');
     get('options-card').close();
+    registration.waiting = { postMessage: message => updateMessages.push(message.type) };
+    await get('check-update').onclick();
+    assert.equal(get('update-banner').hidden, false);
+    get('update-later').click();
+    assert.equal(get('update-banner').hidden, true);
+    screen('quick-stretch', 'stretch');
+    get('presets').children[0].click();
+    get('start').click();
+    get('update-now').click();
+    assert.equal(updateMessages.length, 0);
+    get('end').click();
+    get('apply-update').click();
+    assert.deepEqual(updateMessages, ['APPLY_UPDATE']);
     assert.deepEqual(JSON.parse(storage.get('stretch-fitness-v1')), saved);
   } finally {
     for (const [key, descriptor] of original) {

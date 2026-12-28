@@ -20,7 +20,7 @@ const schemeColors = {
   brown: ['#f7f1ea', '#251e19'],
 };
 const figure = byId('figure');
-const displayName = step => movementName(step) + (step.side ? ' · ' + t(step.side) : '');
+const displayName = step => movementName(step.exerciseName ? { ...step, name: step.exerciseName } : step) + (step.side ? ' · ' + t(step.side) : '');
 const routineSeconds = routine => routine.steps.reduce((sum, step) => sum + step.seconds, 0);
 const routineDuration = routine => {
   const seconds = routineSeconds(routine);
@@ -254,7 +254,9 @@ function finish(completed) {
   releaseWakeLock();
   if (completed) {
     const seconds = routineSeconds(routine) - skipped;
-    fitness?.logPreset(logId, routine.minutes, seconds, ...(routine.edited && !routine.defaultName ? [routine.name] : []));
+    const activeSeconds = routine.steps.reduce((total, step, index) => total + (step.kind === 'hold'
+      ? step.seconds - (skippedByStep.get(index) ?? 0) : 0), 0);
+    fitness?.logPreset(logId, routine.minutes, activeSeconds, ...(routine.edited && !routine.defaultName ? [routine.name] : []));
     byId('finished-title').textContent = t(skipped ? 'Routine finished' : 'Routine complete');
     byId('finished-routine').textContent = routine.edited && !routine.defaultName ? routine.name : t(routine.name);
     byId('finished-time').textContent = formatTime(seconds);
@@ -281,7 +283,9 @@ function render(withChime = false) {
   const previous = session.routine.steps[session.shown];
   if (withChime && previous?.kind === 'hold' && state.index !== session.shown) {
     playChime(true);
-  } else if (withChime && step?.kind === 'hold' && state.running && state.seconds >= 1 && state.seconds <= 3
+  } else if (withChime && previous?.kind === 'change' && step?.kind === 'hold' && state.index !== session.shown) {
+    playChime();
+  } else if (withChime && step && state.running && state.seconds >= 1 && state.seconds <= 3
       && (session.shown !== state.index || session.lastSecond !== state.seconds)) {
     playChime();
   }
@@ -295,17 +299,21 @@ function render(withChime = false) {
     session.shown = state.index;
     const following = session.routine.steps[state.index + 1];
     const nextHold = session.routine.steps[state.index + (step.kind === 'hold' ? 2 : 1)];
-    byId('step-title').textContent = step.kind === 'hold' ? displayName(step) : t(step.name);
-    byId('cue').textContent = step.kind === 'hold' ? movementCue(step, step.side, step.cue) : t('Ease out and set up for the next hold.');
-    const note = step.kind === 'hold' ? fitness?.setupNote?.('stretch-' + step.pose) : '';
+    byId('step-title').textContent = displayName(step);
+    byId('cue').textContent = movementCue(step, step.side, sideCue(step.cue, step.side));
+    const note = fitness?.setupNote?.('stretch-' + step.pose);
+    const number = session.routine.holds.slice(0, Math.floor(state.index / 2) + 1).filter(hold => hold.side !== 'Right').length;
+    const total = session.routine.holds.filter(hold => hold.side !== 'Right').length;
+    byId('session-exercise-progress').textContent = t('Exercise') + ' ' + number + t(' of ') + total;
     byId('session-setup-note').textContent = note ?? '';
     byId('session-setup-note').hidden = !note;
+    byId('next').hidden = step.kind !== 'hold';
     const nextLabel = nextHold ? displayName(nextHold) : t('Finish');
     byId('next').textContent = t('Next: ') + nextLabel
       + (following?.name === 'Switch sides' ? ' · ' + t('switch sides') : '');
     paintPose(step);
   }
-  const phase = t(state.running ? (step.kind === 'hold' ? 'Hold' : 'Changeover') : 'Paused');
+  const phase = t(state.running ? (step.kind === 'hold' ? 'Hold' : step.name) : 'Paused');
   if (byId('phase').textContent !== phase) byId('phase').textContent = phase;
   const countdown = formatTime(state.seconds);
   if (byId('countdown').textContent !== countdown) byId('countdown').textContent = countdown;
@@ -508,16 +516,22 @@ byId('options-card').addEventListener('close', () => {
 if ('serviceWorker' in navigator) {
   let registration;
   let applying = false;
-  const message = text => { byId('update-status').textContent = t(text); };
+  let dismissedWorker;
+  const canUpdate = () => !session && !holdRunning && !byId('stretch-card').open && fitness.canReload();
+  const message = text => {
+    byId('update-status').textContent = t(text);
+    byId('update-notice').textContent = t(text);
+  };
   const ready = () => {
     byId('apply-update').hidden = false;
-    byId('update-notice').hidden = false;
+    byId('update-banner').hidden = registration.waiting === dismissedWorker || !canUpdate();
     byId('update-notice').textContent = t('An update is ready in Settings.');
     message('A new version is ready.');
   };
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(result => {
     registration = result;
     if (registration.waiting) ready();
+    check();
     registration.addEventListener('updatefound', () => {
       const worker = registration.installing;
       worker?.addEventListener('statechange', () => {
@@ -534,8 +548,13 @@ if ('serviceWorker' in navigator) {
     } catch { if (manual) message('Could not check for updates. Check your connection.'); }
   };
   byId('check-update').onclick = () => check(true);
+  byId('update-later').onclick = () => {
+    dismissedWorker = registration?.waiting;
+    byId('update-banner').hidden = true;
+  };
+  byId('update-now').onclick = () => byId('apply-update').onclick();
   byId('apply-update').onclick = () => {
-    if (session || holdRunning || byId('stretch-card').open || !fitness.canReload()) {
+    if (!canUpdate()) {
       message('Finish or save your current session before updating.');
       return;
     }
@@ -551,7 +570,7 @@ if ('serviceWorker' in navigator) {
   });
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!applying) return;
-    if (session || holdRunning || byId('stretch-card').open || !fitness.canReload()) {
+    if (!canUpdate()) {
       applying = false;
       message('Close and reopen Move to load the latest version.');
     } else window.location.reload();

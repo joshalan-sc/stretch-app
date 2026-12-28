@@ -137,12 +137,14 @@ export function readBackup(value) {
     if (routine.plan !== undefined && (!Array.isArray(routine.plan) || routine.plan.length !== routine.items.length
       || !routine.plan.every(step => step && typeof step === 'object'
         && (step.seconds === undefined || Number.isInteger(step.seconds) && number(step.seconds, 1, 3600))
-        && (step.sets === undefined || Number.isInteger(step.sets) && number(step.sets, 1, 100))))) {
+        && (step.sets === undefined || Number.isInteger(step.sets) && number(step.sets, 1, 100))
+        && (step.reps === undefined || Number.isInteger(step.reps) && number(step.reps, 1, 1000))
+        && (step.side === undefined || ['Both', 'Left', 'Right'].includes(step.side))))) {
       throw new Error('Invalid routine timing or set count.');
     }
     return { id: routine.id, name: routine.name, items: routine.items.slice(), ...(routine.type ? { type: routine.type } : {}),
-      ...(routine.plan ? { plan: routine.plan.map(({ seconds, sets }) => ({ ...(seconds === undefined ? {} : { seconds }),
-        ...(sets === undefined ? {} : { sets }) })) } : {}) };
+      ...(routine.plan ? { plan: routine.plan.map(({ seconds, sets, reps, side }) => ({ ...(seconds === undefined ? {} : { seconds }),
+        ...(sets === undefined ? {} : { sets }), ...(reps === undefined ? {} : { reps }), ...(side === undefined ? {} : { side }) })) } : {}) };
   });
   if (value.presets !== undefined && (!value.presets || typeof value.presets !== 'object' || Array.isArray(value.presets)
       || !Object.entries(value.presets).every(([key, preset]) => Object.hasOwn(presetTypes, 'preset-' + key)
@@ -169,7 +171,30 @@ export function readBackup(value) {
         theme: ['light', 'dark'], chime: ['on', 'off'], language: ['device', 'en', 'fr'],
         scheme: ['navy', 'plum', 'slate', 'red', 'yellow', 'green', 'orange', 'brown']
       })[key]?.includes(setting)))) throw new Error('Invalid application preferences.');
-  return { version: 1, ...(value.customExercises === undefined ? {} : { customExercises: customExercises.map(({ id, name, area, equipment, mode, type, weighted, cue, archived, difficulty }) => ({ id, name, area, equipment, mode, type, weighted, cue, ...(difficulty ? { difficulty } : {}), ...(archived ? { archived } : {}) })) }),
+  const workouts = value.workouts;
+  const entryIds = new Set(entries.filter(entry => knownIds.has(entry.movement)).map(entry => entry.id));
+  if (workouts !== undefined && (!Array.isArray(workouts) || !workouts.every(workout =>
+    text(workout?.id, 80) && typeof workout.date === 'string' && Number.isFinite(Date.parse(workout.date))
+    && Number.isSafeInteger(workout.seconds) && workout.seconds >= 0 && Array.isArray(workout.items)
+    && workout.items.length > 0 && workout.items.length <= 100
+    && workout.items.every(id => entryIds.has(id)))
+    || new Set(workouts.map(workout => workout.id)).size !== workouts.length
+    || new Set(workouts.flatMap(workout => workout.items)).size !== workouts.reduce((count, workout) => count + workout.items.length, 0))) {
+    throw new Error('Invalid workout sessions.');
+  }
+  let freestyleDraft;
+  if (value.freestyleDraft !== undefined) {
+    const draft = value.freestyleDraft;
+    if (!text(draft?.id, 80) || !number(draft.startedAt, 0, Number.MAX_SAFE_INTEGER)
+        || !Array.isArray(draft.entries) || draft.entries.length > 100) throw new Error('Invalid unfinished workout.');
+    const { entries: draftEntries } = readBackup({ version: 1, entries: draft.entries, routines: [], customExercises });
+    if (!draftEntries.every(entry => knownIds.has(entry.movement))
+        || new Set(draftEntries.map(entry => entry.id)).size !== draftEntries.length) throw new Error('Invalid unfinished workout.');
+    freestyleDraft = { id: draft.id, startedAt: draft.startedAt, entries: draftEntries };
+  }
+  return { version: 1, ...(workouts === undefined ? {} : { workouts: workouts.map(({ id, date, seconds, items }) => ({ id, date, seconds, items: items.slice() })) }),
+    ...(freestyleDraft ? { freestyleDraft } : {}),
+    ...(value.customExercises === undefined ? {} : { customExercises: customExercises.map(({ id, name, area, equipment, mode, type, weighted, cue, archived, difficulty }) => ({ id, name, area, equipment, mode, type, weighted, cue, ...(difficulty ? { difficulty } : {}), ...(archived ? { archived } : {}) })) }),
     ...(value.setupNotes === undefined ? {} : { setupNotes: { ...setupNotes } }), ...(profile ? { profile: { name: profile.name, setup: profile.setup } } : {}),
     ...(preferences ? { preferences: { ...preferences } } : {}), entries: normalizeWeights(entries), routines, steps: { ...value.steps },
     ...(value.presets === undefined ? {} : { presets: value.presets }),
@@ -183,6 +208,7 @@ export function mergeBackup(current, incoming) {
   const goalMinutes = current.goalMinutes ?? incoming.goalMinutes;
   const preferred = current.entries.filter(entry => entry.movement === 'bodyweight' && !entry.inactive).map(entry => entry.id);
   return { version: 1,
+    ...(current.workouts || incoming.workouts ? { workouts: merge(current.workouts ?? [], incoming.workouts ?? []) } : {}),
     ...(current.customExercises || incoming.customExercises ? { customExercises: merge(current.customExercises ?? [], incoming.customExercises ?? []) } : {}),
     ...(current.setupNotes || incoming.setupNotes ? { setupNotes: { ...incoming.setupNotes, ...current.setupNotes } } : {}),
     ...(current.profile || incoming.profile ? { profile: current.profile ?? incoming.profile } : {}),
