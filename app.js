@@ -9,16 +9,7 @@ translateStatic(document);
 
 const byId = id => document.getElementById(id);
 const screens = ['home', 'stretch', 'library', 'preview', 'session', 'finished', 'fitness'];
-const schemeColors = {
-  navy: ['#f2f5fb', '#101b30'],
-  plum: ['#f8f2f8', '#24162b'],
-  slate: ['#f4f5f6', '#1b2027'],
-  red: ['#fff3f2', '#2a1719'],
-  yellow: ['#fcf8e9', '#242014'],
-  green: ['#eff8f1', '#14251c'],
-  orange: ['#fff5eb', '#2a1c13'],
-  brown: ['#f7f1ea', '#251e19'],
-};
+const schemes = new Set(['navy', 'plum', 'slate', 'red', 'yellow', 'green', 'orange', 'brown', 'lime']);
 const figure = byId('figure');
 const displayName = step => movementName(step.exerciseName ? { ...step, name: step.exerciseName } : step) + (step.side ? ' · ' + t(step.side) : '');
 const routineSeconds = routine => routine.steps.reduce((sum, step) => sum + step.seconds, 0);
@@ -51,12 +42,12 @@ function saveSetting(key, value) {
 let dark = (readSetting('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
 let chime = readSetting('chime') === 'on';
 const savedScheme = readSetting('scheme');
-let scheme = Object.hasOwn(schemeColors, savedScheme) ? savedScheme : 'navy';
+let scheme = schemes.has(savedScheme) ? savedScheme : 'navy';
 
 function paintTheme() {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.documentElement.dataset.scheme = scheme;
-  document.querySelector('meta[name="theme-color"]').content = schemeColors[scheme][Number(dark)];
+  document.querySelector('meta[name="theme-color"]').content = dark ? '#1B1B1B' : '#F9F9F5';
   byId('theme').setAttribute('aria-pressed', dark);
   if (session?.shown >= 0) paintPose(session.routine.steps[session.shown]);
   if (byId('stretch-card').open) paintLibrarySide(librarySteps?.[lastHoldIndex]?.side);
@@ -115,7 +106,69 @@ async function keepAwake() {
   finally { wakeRequest = false; }
 }
 
-function show(screen, focusId, navigation = screen) {
+const browserHistory = window.history;
+const views = new Map();
+let viewIndex = 0;
+let restoringView = false;
+let currentView = 0;
+let historyPending = false;
+function goBack(distance = -1) {
+  if (historyPending) return;
+  historyPending = true;
+  browserHistory.go(distance);
+}
+const homeView = () => show('home', 'home-title');
+if (browserHistory) {
+  views.set(0, homeView);
+  browserHistory.replaceState({ moveView: 0, moveDepth: 0 }, '');
+  window.addEventListener('popstate', event => {
+    historyPending = false;
+    const modal = document.querySelector('dialog[open]');
+    if (session || fitness?.isWorkoutActive?.()) {
+      browserHistory.pushState({ moveView: currentView, moveDepth: (event.state?.moveDepth ?? 0) + 1, ...(modal ? { moveDialog: modal.id } : {}) }, '');
+      return;
+    }
+    restoringView = true;
+    try {
+      if (modal) modal.close();
+      const next = event.state?.moveView ?? 0;
+      if (next !== currentView) (views.get(next) ?? homeView)();
+      currentView = views.has(next) ? next : 0;
+      if (event.state?.moveDialog) byId(event.state.moveDialog)?.showModal();
+    } finally { restoringView = false; }
+  });
+  for (const dialog of document.querySelectorAll('dialog[id]')) {
+    const open = dialog.showModal.bind(dialog);
+    dialog.showModal = () => {
+      open();
+      if (!restoringView) {
+        const previous = browserHistory.state;
+        const state = { moveView: currentView, moveDialog: dialog.id,
+          moveDepth: (previous?.moveDepth ?? 0) + (previous?.moveDialog ? 0 : 1) };
+        if (previous?.moveDialog) browserHistory.replaceState(state, '');
+        else browserHistory.pushState(state, '');
+      }
+    };
+    dialog.addEventListener('close', () => {
+      if (!dialog.open && !restoringView && browserHistory.state?.moveDialog === dialog.id) goBack();
+    });
+  }
+}
+let currentRoute = 'home';
+function show(screen, focusId, navigation = screen, restore = () => show(screen, focusId, navigation), route = screen) {
+  if (browserHistory && !restoringView && route === 'home' && browserHistory.state?.moveDepth > 0) {
+    goBack(-browserHistory.state.moveDepth);
+    return;
+  }
+  if (browserHistory && !restoringView && (route !== currentRoute || browserHistory.state?.moveDialog)) {
+    const modalEntry = browserHistory.state?.moveDialog;
+    currentView = ++viewIndex;
+    views.set(currentView, restore);
+    const state = { moveView: currentView, moveDepth: (browserHistory.state?.moveDepth ?? 0) + (modalEntry ? 0 : 1) };
+    if (modalEntry || currentRoute === 'session') browserHistory.replaceState({ ...state, moveDepth: browserHistory.state?.moveDepth ?? 0 }, '');
+    else browserHistory.pushState(state, '');
+  }
+  currentRoute = route;
   if (screen !== 'session' && session) {
     session = undefined;
     releaseWakeLock();
@@ -132,7 +185,7 @@ function show(screen, focusId, navigation = screen) {
 function openPreview(routine) {
   selected = routine;
   byId('preview-title').textContent = routine.edited && !routine.defaultName ? routine.name : t(routine.name);
-  byId('preview-time').textContent = routineDuration(routine) + ' · ' + t('includes changeovers');
+  byId('preview-time').textContent = routineDuration(routine) + ' · ' + t('includes changeovers') + ' · ' + t('Bodyweight');
   const sections = [];
   let list;
   let position;
@@ -151,7 +204,7 @@ function openPreview(routine) {
     list.append(stretchRow(hold, duration));
   }
   byId('sequence').replaceChildren(...sections);
-  show('preview', 'preview-title', 'home');
+  show('preview', 'preview-title', 'home', () => openPreview(routine), 'preview-' + routine.minutes);
 }
 
 function stretchRow(hold, detail, fromLibrary = false) {
@@ -271,6 +324,8 @@ function finish(completed) {
     byId('finished-holds').replaceChildren(...holds);
     byId('finished-holds-heading').hidden = !holds.length;
     show('finished', 'finished-title', 'home');
+  } else if (browserHistory?.state?.moveDepth > 0) {
+    goBack();
   } else {
     openPreview(routine);
   }
@@ -367,8 +422,25 @@ function openLibrary() {
   renderLibrary();
   show('library', 'library-title');
 }
-byId('browse-library').addEventListener('click', openLibrary);
-byId('stretch-library').addEventListener('click', openLibrary);
+byId('browse-library').addEventListener('click', () => fitness?.openLibrary?.());
+byId('open-menu').onclick = () => byId('menu-dialog').showModal();
+byId('menu-dialog').addEventListener('click', event => {
+  if (event.target === byId('menu-dialog')) byId('menu-dialog').close();
+});
+for (const [source, target] of Object.entries({
+  'menu-routines': 'quick-stretch', 'menu-activity': 'quick-cardio', 'menu-weight': 'quick-weight',
+  'menu-steps': 'open-steps', 'menu-settings': 'options', 'menu-about': 'options', 'home-progress': 'nav-progress',
+})) {
+  byId(source).onclick = () => {
+    if (byId('menu-dialog').open) byId('menu-dialog').close();
+    byId(target).click();
+    if (source === 'menu-about') byId('about-move').focus();
+  };
+}
+for (const id of ['nav-home', 'browse-library', 'nav-history', 'nav-progress']) {
+  byId(id).addEventListener('click', () => { if (byId('menu-dialog').open) byId('menu-dialog').close(); });
+}
+byId('stretch-library').addEventListener('click', () => fitness?.openLibrary?.());
 byId('hold-duration').addEventListener('change', renderHold);
 byId('hold-side').addEventListener('change', () => { renderHold(); paintLibrarySide(); });
 byId('hold-toggle').addEventListener('click', () => {
@@ -421,6 +493,7 @@ document.querySelectorAll('[data-home]').forEach(button => {
   button.addEventListener('click', () => show('home', 'home-title'));
 });
 function openStretch() {
+  fitness?.refreshRoutineBrowser?.();
   show('stretch', 'stretch-presets-title', 'home');
 }
 document.querySelectorAll('[data-stretch]').forEach(button => button.addEventListener('click', openStretch));
@@ -437,7 +510,7 @@ function startRoutine(routine) {
   byId('session-name').textContent = routineName(selected);
   session.timer.resume();
   render();
-  show('session', 'step-title', 'home');
+  show('session', 'step-title', 'home', () => openPreview(routine));
   keepAwake();
 }
 byId('start').addEventListener('click', () => startRoutine(selected));

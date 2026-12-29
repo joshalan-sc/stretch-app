@@ -60,6 +60,8 @@ export const movements = [
     pose: stretch.pose, side: stretch.side, floor: stretch.position !== 'standing',
     position: stretch.position,
     equipment: 'Bodyweight',
+    category: stretch.type === 'Mobility' ? 'mobility' : stretch.type === 'Strength' ? 'strength' : 'stretch',
+    tags: stretch.type === 'Yoga pose' ? ['Yoga'] : [],
     type: stretch.type === 'Strength' ? 'strength' : 'stretch',
     difficulty: 'Beginner',
     area: stretch.type === 'Strength' ? (stretch.pose === 'bridgeHold' ? 'Hamstrings & glutes' : 'Core') : stretch.tags.join(', '),
@@ -169,7 +171,7 @@ export function readBackup(value) {
   if (preferences !== undefined && (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)
       || !Object.entries(preferences).every(([key, setting]) => ({
         theme: ['light', 'dark'], chime: ['on', 'off'], language: ['device', 'en', 'fr'],
-        scheme: ['navy', 'plum', 'slate', 'red', 'yellow', 'green', 'orange', 'brown']
+        scheme: ['navy', 'plum', 'slate', 'red', 'yellow', 'green', 'orange', 'brown', 'lime']
       })[key]?.includes(setting)))) throw new Error('Invalid application preferences.');
   const workouts = value.workouts;
   const entryIds = new Set(entries.filter(entry => knownIds.has(entry.movement)).map(entry => entry.id));
@@ -181,6 +183,10 @@ export function readBackup(value) {
     || new Set(workouts.map(workout => workout.id)).size !== workouts.length
     || new Set(workouts.flatMap(workout => workout.items)).size !== workouts.reduce((count, workout) => count + workout.items.length, 0))) {
     throw new Error('Invalid workout sessions.');
+  }
+  const favourites = value.favourites;
+  if (favourites !== undefined && (!Array.isArray(favourites) || !favourites.every(id => knownIds.has(id)))) {
+    throw new Error('Invalid exercise favourites.');
   }
   let freestyleDraft;
   if (value.freestyleDraft !== undefined) {
@@ -194,6 +200,7 @@ export function readBackup(value) {
   }
   return { version: 1, ...(workouts === undefined ? {} : { workouts: workouts.map(({ id, date, seconds, items }) => ({ id, date, seconds, items: items.slice() })) }),
     ...(freestyleDraft ? { freestyleDraft } : {}),
+    ...(favourites === undefined ? {} : { favourites: [...new Set(favourites)] }),
     ...(value.customExercises === undefined ? {} : { customExercises: customExercises.map(({ id, name, area, equipment, mode, type, weighted, cue, archived, difficulty }) => ({ id, name, area, equipment, mode, type, weighted, cue, ...(difficulty ? { difficulty } : {}), ...(archived ? { archived } : {}) })) }),
     ...(value.setupNotes === undefined ? {} : { setupNotes: { ...setupNotes } }), ...(profile ? { profile: { name: profile.name, setup: profile.setup } } : {}),
     ...(preferences ? { preferences: { ...preferences } } : {}), entries: normalizeWeights(entries), routines, steps: { ...value.steps },
@@ -208,6 +215,7 @@ export function mergeBackup(current, incoming) {
   const goalMinutes = current.goalMinutes ?? incoming.goalMinutes;
   const preferred = current.entries.filter(entry => entry.movement === 'bodyweight' && !entry.inactive).map(entry => entry.id);
   return { version: 1,
+    ...(current.favourites || incoming.favourites ? { favourites: [...new Set([...(current.favourites ?? []), ...(incoming.favourites ?? [])])] } : {}),
     ...(current.workouts || incoming.workouts ? { workouts: merge(current.workouts ?? [], incoming.workouts ?? []) } : {}),
     ...(current.customExercises || incoming.customExercises ? { customExercises: merge(current.customExercises ?? [], incoming.customExercises ?? []) } : {}),
     ...(current.setupNotes || incoming.setupNotes ? { setupNotes: { ...incoming.setupNotes, ...current.setupNotes } } : {}),

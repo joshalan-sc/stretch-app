@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f2f5fb">
+  <meta name="theme-color" content="#F9F9F5">
   <title>Move</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon-192.png">
@@ -65,6 +65,9 @@
 </head>
 <body>
   <svg class="icon-definitions" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></symbol>
+    <symbol id="i-create" viewBox="0 0 24 24"><path d="M3 6h13M3 11h10M3 16h7m7-5v10m-5-5h10"/></symbol>
+    <symbol id="i-add" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><path d="M10 3h4l.5 2.4 2 .9 2.1-1.3 2.8 2.8-1.3 2.1.9 2.1 2.4.5v3.8l-2.4.5-.9 2 1.3 2.1-2.8 2.8-2.1-1.3-2 .9-.5 2.4h-4l-.5-2.4-2-.9-2.1 1.3-2.8-2.8L3.9 19 3 17l-2.4-.5v-3.8l2.4-.5.9-2.1L2.6 8l2.8-2.8 2.1 1.3 2-.9z" transform="translate(2 0) scale(.83)"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8M5 10v10h5v-6h4v6h5V10"/></symbol>
     <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 5c-3-2-6-2-10-1v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-4-1-7-1-10 1v15"/></symbol>
@@ -79,49 +82,59 @@
     <symbol id="i-bike" viewBox="0 0 24 24"><circle cx="5" cy="17" r="4"/><circle cx="19" cy="17" r="4"/><path d="m5 17 4-8 4 8H5m8 0 4-9 2 9M7 8h4m5-2h3"/></symbol>
   </svg>
   <header>
-    <button class="brand" type="button" data-home aria-label="Move home"><img src="./icon-192.png" alt="">Move</button>
+    <button id="open-menu" type="button" aria-label="Menu" aria-haspopup="dialog"><svg viewBox="0 0 24 24" class="ui-icon" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+    <button class="brand" type="button" data-home aria-label="Move home">Move</button>
     <button class="settings-trigger" id="options" type="button" aria-label="Settings"><svg class="ui-icon" aria-hidden="true"><use href="#i-gear"/></svg></button>
   </header>
+  <dialog id="menu-dialog" aria-label="Main navigation">
   <nav id="main-nav" aria-label="Main navigation">
     <button id="nav-home" type="button" data-home aria-current="page"><svg class="ui-icon" aria-hidden="true"><use href="#i-home"/></svg>Home</button>
-    <button id="browse-library" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-book"/></svg>Library</button>
+    <button id="menu-routines" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-stretch"/></svg>Routine browser</button>
+    <button id="browse-library" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-book"/></svg>Exercise library</button>
+    <button id="menu-activity" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-bike"/></svg>Activity log</button>
     <button id="nav-history" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-history"/></svg>History</button>
     <button id="nav-progress" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-progress"/></svg>Progress</button>
+    <button id="menu-weight" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-scale"/></svg>Body weight</button>
+    <button id="menu-steps" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-steps"/></svg>Steps</button>
+    <button id="menu-settings" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-gear"/></svg>Settings</button>
+    <button id="menu-about" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-book"/></svg>About Move</button>
   </nav>
+  <form method="dialog"><button type="submit">Close</button></form>
+  </dialog>
+  <main>
+    <section id="home" aria-labelledby="home-title">
+      <h1 id="home-title" tabindex="-1"></h1>
   <div id="update-banner" class="surface-card update-banner" hidden>
     <p id="update-notice" role="status"></p>
     <div class="fitness-nav"><button id="update-now" type="button" class="primary">Update now</button><button id="update-later" type="button">Later</button></div>
   </div>
-  <main>
-    <section id="home" aria-labelledby="home-title">
-      <h1 id="home-title" tabindex="-1"></h1>
+      <div class="activity-options"><button class="activity-option" id="quick-stretch" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-play"/></svg><span>Start a routine</span><svg class="ui-icon" aria-hidden="true"><use href="#i-chevron"/></svg></button><button class="activity-option" id="home-create" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-create"/></svg><span>Create a routine</span><svg class="ui-icon" aria-hidden="true"><use href="#i-chevron"/></svg></button><button class="activity-option" id="home-freestyle" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-strength"/></svg><span>Freestyle workout</span><svg class="ui-icon" aria-hidden="true"><use href="#i-chevron"/></svg></button><button class="activity-option" id="quick-cardio" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-add"/></svg><span>Log activity</span><svg class="ui-icon" aria-hidden="true"><use href="#i-chevron"/></svg></button><button class="activity-option" id="home-progress" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-progress"/></svg><span>My progress</span><svg class="ui-icon" aria-hidden="true"><use href="#i-chevron"/></svg></button></div>
       <div id="today">
-        <div class="activity-summary surface-card">
-          <div class="metric-heading">
-            <svg class="ui-icon" aria-hidden="true"><use href="#i-run"/></svg>
-            <div><span>Daily activity</span><strong id="today-minutes"></strong></div>
-          </div>
-          <progress id="today-goal-meter" aria-label="Daily activity goal" value="0" max="30"></progress>
-        </div>
         <div class="dashboard-stats">
-          <button id="quick-weight" class="surface-card metric-card" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-scale"/></svg><span><span>Current weight</span><strong id="today-weight"></strong></span><svg class="ui-icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg></button>
-          <button id="open-steps" class="surface-card metric-card" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-steps"/></svg><span><span>Steps</span><strong id="today-steps"></strong></span><svg class="ui-icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+          <button id="quick-movement" class="metric-card" type="button"><span>Movement</span><strong id="today-minutes"></strong></button>
+          <button id="quick-weight" class="metric-card" type="button"><span>Weight</span><strong id="today-weight"></strong></button>
+          <button id="open-steps" class="metric-card" type="button"><span>Steps</span><strong id="today-steps"></strong></button>
         </div>
-        <h2 class="activity-heading">What would you like to do?</h2>
-        <div class="activity-options">
-          <button class="activity-option" id="quick-stretch" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-stretch"/></svg>Stretch<svg class="ui-icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg></button>
-          <button class="activity-option" id="browse-fitness" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-strength"/></svg>Strength<svg class="ui-icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg></button>
-          <button class="activity-option" id="quick-cardio" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-bike"/></svg>Activities<svg class="ui-icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg></button>
-        </div>
+        <progress id="today-goal-meter" aria-label="Daily activity goal" value="0" max="30"></progress>
         <p id="today-status" role="status"></p>
         <p id="routine-import-status" role="status"></p>
         
       </div>
     </section>
     <section id="stretch" hidden aria-labelledby="stretch-presets-title">
-      <h1 id="stretch-presets-title" tabindex="-1">Stretch</h1>
+      <h1 id="stretch-presets-title" tabindex="-1">Routine browser</h1>
       <div class="fitness-nav"><button id="stretch-library" type="button">Library</button><button id="stretch-custom" type="button">Create custom routine</button><button id="stretch-import" type="button">Import routine</button></div>
+      <label>Search routines<input id="routine-search" type="search"></label>
+      <details class="filter-disclosure"><summary>Filters</summary><div class="fitness-fields">
+        <label>Type<select id="routine-category"><option value="">All</option><option value="stretch">Stretch</option><option value="mobility">Mobility</option><option value="strength">Strength</option><option value="aerobics">Aerobics</option><option value="mixed">Mixed</option><option value="custom">Custom</option></select></label>
+        <label>Equipment<select id="routine-equipment"><option value="">All</option></select></label>
+        <label>Duration<select id="routine-duration"><option value="">All</option><option value="5">Up to 5 minutes</option><option value="10">Up to 10 minutes</option><option value="20">Up to 20 minutes</option></select></label>
+        <label>Difficulty<select id="routine-difficulty"><option value="">All</option><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select></label>
+      </div>
+      </details>
+      <p id="routine-empty" role="status" hidden>No matching routines.</p>
       <div id="presets"></div>
+      <div id="unified-routines" class="fitness-list"></div>
       <div id="stretch-routines" class="fitness-list"></div>
     </section>
     <section id="fitness" hidden aria-labelledby="fitness-title">
@@ -163,6 +176,7 @@
         <div class="fitness-nav"><button id="freestyle-add" type="button">Add exercise</button><button id="freestyle-save" type="button" class="primary">Save workout</button><button id="freestyle-save-routine" type="button">Save workout and create routine</button><button id="freestyle-discard" type="button">Discard workout</button></div>
       </div>
       <div id="fitness-strength" hidden>
+        <button id="browse-fitness" type="button" hidden>Strength</button>
         <button id="freestyle-start" type="button" class="primary">Start freestyle workout</button>
         <div class="fitness-nav"><button id="strength-library" type="button">Library</button><button id="strength-custom" type="button">Create custom routine</button><button id="strength-import" type="button">Import routine</button></div>
         <div id="strength-routines" class="fitness-list"></div>
@@ -170,14 +184,19 @@
       </div>
       <div id="fitness-exercises">
         <button id="freestyle-back" type="button" hidden>Back to workout</button>
-        <div class="fitness-fields">
+        <label>Search exercises<input id="exercise-search" type="search"></label>
+        <div class="fitness-nav"><label><input id="exercise-favourites" type="checkbox"> Favourites</label><button id="exercise-clear" type="button">Clear filters</button></div>
+        <details class="filter-disclosure"><summary>Filters</summary><div class="fitness-fields">
+          <label>Tag<select id="exercise-tag"><option value="">All</option></select></label>
+          <label>Also tagged<select id="exercise-second-tag"><option value="">All</option></select></label>
           <label>Equipment<select id="exercise-equipment"><option value="">All</option><option>Bodyweight</option><option>Dumbbells</option><option>Resistance band</option></select></label>
           <label>Body area<select id="exercise-area"><option value="">All</option></select></label>
-          <label>Type<select id="exercise-type"><option value="">All</option><option value="strength" selected>Strength</option><option value="stretch">Stretch</option></select></label>
+          <label>Type<select id="exercise-type"><option value="">All</option><option value="strength">Strength</option><option value="stretch">Stretch</option><option value="mobility">Mobility</option><option value="aerobics">Aerobics</option><option value="balance">Balance</option></select></label>
           <label>Measurement<select id="exercise-measurement"><option value="">All</option><option value="reps">Sets and repetitions</option><option value="seconds">Duration</option><option value="weight">Weight</option></select></label>
           <label>Difficulty<select id="exercise-difficulty"><option value="">All</option><option>Beginner</option><option>Intermediate</option><option>Advanced</option><option>Unspecified</option></select></label>
         </div>
-        <button id="create-exercise" type="button">Create exercise</button>
+        </details>
+        <details class="filter-disclosure"><summary>Custom exercises</summary><button id="create-exercise" type="button">Create exercise</button></details>
         <div id="exercise-list" class="fitness-list"></div>
       </div>
       <div id="fitness-custom" hidden>
@@ -362,6 +381,13 @@
       </figure>
     </div>
     <p id="exercise-cue"></p>
+    <p id="exercise-tags"></p>
+    <p id="exercise-no-illustration" hidden>Illustration pending review</p>
+    <div class="fitness-nav" id="exercise-discovery">
+      <button id="exercise-favourite" type="button">Add to favourites</button>
+      <button id="exercise-add-routine" type="button">Add to routine</button>
+    </div>
+    <div class="exercise-variants"><button id="exercise-easier" type="button" hidden>Easier version</button><button id="exercise-harder" type="button" hidden>Harder version</button></div>
     <p id="exercise-last" hidden></p>
     <div id="exercise-note-area">
       <label>Personal setup note<textarea id="exercise-note" maxlength="500" rows="2"></textarea></label>
@@ -460,6 +486,7 @@
       <option value="green">Green</option>
       <option value="orange">Orange</option>
       <option value="brown">Brown</option>
+      <option value="lime">Lime</option>
     </select>
     <form id="goal-form" class="fitness-fields">
       <label>Daily activity goal in minutes<input id="goal-minutes" type="number" min="0" max="1440" step="1" inputmode="numeric" required></label>
@@ -467,11 +494,11 @@
       <button id="disable-goal" type="button">Disable goal</button>
     </form>
     <p id="goal-status" role="status"></p>
-    <h3>About Move</h3>
+    <h3 id="about-move" tabindex="-1">About Move</h3>
     <p>Move is a free personal movement journal, exercise guide and progress tracker. It has no ads or registration. Your records stay in this browser. Export a backup before clearing site data or changing devices.</p>
     <p>Routine files include movement names, structure and required custom definitions. Full backups contain your personal records and preferences. Use History to delete activity and weight entries. Clearing browser storage removes local records.</p>
     <p>To install, open Move in your mobile browser and choose Install app or Add to Home Screen from its menu. On iPhone, use Safari's Share menu and Add to Home Screen.</p>
-    <p id="app-version">Version 15.3 &middot; Release 15.3</p>
+    <p id="app-version">Version 16.1 &middot; Release 16.1</p>
     <button id="check-update" type="button">Check for updates</button>
     <button id="apply-update" type="button" hidden>Apply update</button>
     <p id="update-status" role="status"></p>

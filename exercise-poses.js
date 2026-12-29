@@ -87,3 +87,39 @@ export const exercisePoses = {
     ['Press overhead', frame(overhead, {weights:reachWeights})]],
   farmers: [['Walk tall', frame({5:[80,128,71,163],6:[126,130,138,163]}, {weights:atSides})]],
 };
+
+const kneeLift = frame({5:[123,104,121,139],3:[77,72,86,58],4:[121,76,132,100]});
+const oppositeLift = frame({6:[131,104,129,140],4:[122,72,110,58],3:[78,76,66,100]});
+const sideStep = frame({2:[110,104],5:[134,129,155,163],6:[101,129,88,163]});
+Object.assign(exercisePoses, {
+  march: [['Left knee raised', kneeLift], ['Right knee raised', oppositeLift]],
+  stepTouch: [['Feet together', feetFlat], ['Step sideways', sideStep]],
+  highKnees: [['Left knee raised', frame({...kneeLift.joints,5:[129,95,124,128]})], ['Right knee raised', frame({...oppositeLift.joints,6:[133,95,130,128]})]],
+  heelKicks: [['Left heel lifted', frame({5:[85,132,51,110]})], ['Right heel lifted', frame({6:[114,132,148,110]})]],
+  shadowBox: [['Guard', frame({3:[80,81,91,55],4:[122,81,111,55]})], ['Punch', frame({3:[81,81,91,57],4:[140,57,168,53]})]],
+  skaterStep: [['Step sideways', sideStep], ['Tap behind', frame({2:[115,108],5:[138,132,140,163],6:[105,136,68,158]})]],
+  stepJack: [['Feet together', feetFlat], ['Step and reach', frame({...sideStep.joints,...overhead})]],
+  singleBalance: [['Hold', frame({5:[86,130,82,163],6:[129,119,122,143]})]],
+  wallPushup: [['Arms straight', frame({1:[110,54],2:[91,106],3:[137,61,163,66],4:[141,63,163,71],5:[83,134,71,163],6:[93,139,84,163]}, {support:[[165,24],[165,167]]})],
+    ['Elbows bent', frame({0:[134,28],1:[127,53],2:[101,105],3:[136,89,163,66],4:[145,91,163,71],5:[83,134,71,163],6:[93,139,84,163]}, {support:[[165,24],[165,167]]})]],
+  chairStand: [['Seated', frame({0:[84,47],1:[86,72],2:[86,116],3:[102,91,127,99],4:[114,93,135,101],5:[126,119,128,163],6:[134,123,138,163]}, {support:[[59,165],[59,122],[100,122],[100,165]]})],
+    ['Standing', frame({0:[125,28],1:[125,53],2:[126,104],5:[119,130,120,163],6:[136,131,138,163]}, {support:[[59,165],[59,122],[100,122],[100,165]]})]],
+});
+
+const seat = [[52,164],[52,121],[102,121],[102,164]];
+const seated = {0:[81,45],1:[81,71],2:[85,116],3:[102,89,121,112],4:[109,93,130,113],5:[124,121,126,162],6:[132,125,137,162]};
+Object.assign(exercisePoses, {
+  seatedHeel: [['Heels down', frame(seated, {support:seat})],
+    ['Heels up', frame({...seated,5:[124,121,132,156],6:[132,125,142,156]}, {support:seat})]],
+  tandemBalance: [['Hold', frame({0:[105,26],1:[103,52],2:[104,104],5:[98,132,96,162],6:[109,132,111,162]})]],
+  heelSlide: [['Feet close', floor(bridgeBase)], ['Heel extended', floor({...bridgeBase,6:[145,146,180,156]})]],
+  seatedHamstring: [['Hold', frame({...seated,0:[103,54],1:[95,75],3:[114,100,132,117],4:[119,105,143,122],6:[136,141,174,162]}, {support:seat})]],
+  bandPullApart: [['Arms forward', frame({3:[86,64,92,60],4:[114,64,108,60]}, {band:[[92,60],[108,60]]})],
+    ['Arms out', frame({3:[65,54,30,55],4:[135,54,170,55]}, {band:[[30,55],[170,55]]})]],
+  bandCurl: [['Arms down', frame({}, {band:[[68,101],[89,163],[112,163],[132,101]]})],
+    ['Curled', frame({3:[77,83,77,58],4:[123,83,123,58]}, {band:[[77,58],[89,163],[112,163],[123,58]]})]],
+  bandPress: [['Hands at chest', frame({3:[99,83,116,66],4:[110,87,125,69]}, {band:[[39,67],[125,69]]})],
+    ['Arms forward', frame({3:[131,55,159,55],4:[138,61,169,61]}, {band:[[39,67],[169,61]]})]],
+  stepUp: [['Foot on step', frame({5:[124,121,154,141]}, {support:[[141,164],[141,145],[187,145],[187,164]]})],
+    ['Standing on step', frame({0:[157,11],1:[157,36],2:[158,87],5:[151,113,151,141],6:[166,114,169,141]}, {support:[[141,164],[141,145],[187,145],[187,164]]})]],
+});

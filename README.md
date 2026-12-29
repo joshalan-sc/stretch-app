@@ -36,6 +36,18 @@ Timed presets start with five seconds to prepare. The preview includes that time
 3. Launch from the home screen. After the first online load, close the app, switch on airplane mode, and reopen it. Start a routine, lock the phone or switch apps, and check that it returns paused. Check that the screen stays on during an active session and the optional chime plays during the final seconds of a hold.
 
 
+## Version 16.1
+
+- Light and dark themes use neutral backgrounds. The accent is selected separately in Settings, including the new Lime option.
+- Home has centred branding and date, five continuous command rows, and three compact shortcuts for Movement, Weight and Steps.
+
+## Version 16.0
+
+- Home uses a command menu for starting and creating routines, freestyle sessions, activity logging and progress. Weight and steps stay accessible in the compact dashboard. The hamburger menu opens the library, History, Settings and other tools. Browser Back closes the menu or detail card first and protects active guided workouts.
+- The routine browser combines the existing stretching presets, seven new templates and saved or imported routines. The mixed builder accepts all exercise types. Repetition-based estimates use three seconds per planned rep and 15 seconds per set for setup. Timed estimates include preparation and side switches.
+- The exercise library adds search, combinable filters, backed-up favourites and easier/harder links where appropriate. Fourteen new guided exercises cover aerobics, balance, mobility, stretching and strength. Four previously written-only exercises now have illustrations. Existing specialist equipment remains available for compatible routines and history.
+- Fifteen existing exercises still use written guidance pending a manual illustration review. New illustrations use the existing offline vector-style renderer.
+
 ## Version 15.3
 
 - Start a freestyle workout in Strength, add exercises as you go, and edit or remove entries before saving. Completed sessions appear together in History. Each exercise still feeds its own progress graph. Daily activity duration uses the session's elapsed time once.

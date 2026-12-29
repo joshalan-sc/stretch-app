@@ -171,7 +171,7 @@ test('worker caches the local app shell and serves a GitHub Pages project path o
   listeners.install({ waitUntil(promise) { task = promise; } });
   await assert.rejects(task, /Release file does not match:.*fitness-data\.js/);
   assert.equal(deleted.length, 1);
-  assert.ok(deleted[0].startsWith('stretch-app:' + scope + ':v15.3:'));
+  assert.ok(deleted[0].startsWith('stretch-app:' + scope + ':v16.1:'));
   deleted.length = 0;
   staleDataModule = false;
   listeners.install({ waitUntil(promise) { task = promise; } });
@@ -353,7 +353,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('routine-form').onsubmit(event);
   get('custom-list').children[0].events.click();
   assert.equal(get('fitness-routine').hidden, false);
-  assert.equal(get('saved-routine-duration-note').hidden, true);
+  assert.equal(get('saved-routine-duration-note').hidden, false);
   get('saved-routine-start').onclick();
   assert.equal(get('exercise-title').textContent, 'Push-up');
   assert.equal(get('exercise-pose-label-1').textContent, 'Lowered');
@@ -687,6 +687,43 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   assert.equal(updated().workouts.at(-1).seconds, 90);
   assert.equal(updated().entries.at(-1).seconds, 20);
   assert.equal(Number.parseFloat(get('today-minutes').textContent), minutesBeforeWorkout + 1.5);
+  get('routine-category').value = 'aerobics';
+  get('routine-category').onchange();
+  assert.equal(get('unified-routines').children.length, 3);
+  get('routine-search').value = 'low-impact';
+  get('routine-search').oninput();
+  assert.equal(get('unified-routines').children.length, 1);
+  get('unified-routines').children[0].events.click();
+  get('saved-routine-start').onclick();
+  assert.equal(get('exercise-title').textContent, 'March in place');
+  assert.equal(get('exercise-side-phase').textContent, 'Get ready');
+  get('exercise-close').onclick();
+  get('home-create').onclick();
+  for (const id of ['stepJack', 'pushup', 'stretch-calf']) {
+    get('custom-movement').value = id;
+    get('custom-add').onclick();
+  }
+  get('custom-name').value = 'Mixed starter';
+  get('routine-form').onsubmit(event);
+  assert.deepEqual(updated().routines.find(routine => routine.name === 'Mixed starter').items, ['stepJack', 'pushup', 'stretch-calf']);
+  resumed.openLibrary();
+  get('exercise-clear').onclick();
+  get('exercise-search').value = 'wall push-up';
+  get('exercise-search').oninput();
+  assert.equal(get('exercise-list').children.length, 1);
+  get('exercise-list').children[0].events.click();
+  assert.equal(get('exercise-easier').hidden, true);
+  assert.equal(get('exercise-harder').hidden, false);
+  get('exercise-favourite').onclick();
+  assert.deepEqual(updated().favourites, ['wallPushup']);
+  assert.deepEqual(mergeBackup(priorData, updated()).favourites, ['wallPushup']);
+  get('exercise-harder').onclick();
+  assert.equal(get('exercise-title').textContent, 'Hands-elevated push-up');
+  get('exercise-close').onclick();
+  get('exercise-search').value = '';
+  get('exercise-favourites').checked = true;
+  get('exercise-favourites').onchange();
+  assert.equal(get('exercise-list').children.length, 1);
 });
  
 test('progress charts keep irregular measurement dates and group timed activity by local day', () => {
@@ -710,7 +747,7 @@ test('every rep-based exercise has distinct endpoints and holds have one frame',
   for (const exercise of exercises) {
     const poses = exercisePoses[exercise.id];
     if (exercise.illustrated === false) { assert.equal(poses, undefined); assert.ok(exercise.cue); continue; }
-    assert.equal(poses.length, exercise.mode === 'reps' ? 2 : 1, exercise.name);
+    assert.equal(poses.length, exercise.mode === 'reps' || exercise.category === 'aerobics' ? 2 : 1, exercise.name);
     if (poses.length === 2) assert.notDeepEqual(poses[0][1].joints, poses[1][1].joints, exercise.name);
   }
 });
@@ -806,12 +843,12 @@ test('theme, color scheme and chime controls restore and save their preferences'
   byId('theme').handlers.click();
   byId('sound').handlers.click();
   assert.equal(root.dataset.theme, 'light');
-  assert.equal(meta.content, '#f2f5fb');
+  assert.equal(meta.content, '#F9F9F5');
   assert.equal(storage.get('stretch-theme'), 'light');
   assert.equal(byId('theme').attributes['aria-pressed'], 'false');
   assert.equal(byId('sound').textContent, 'Chime off');
   assert.equal(storage.get('stretch-chime'), 'off');
-  for (const scheme of ['navy', 'plum', 'slate', 'red', 'yellow', 'green', 'orange', 'brown']) {
+  for (const scheme of ['navy', 'plum', 'slate', 'red', 'yellow', 'green', 'orange', 'brown', 'lime']) {
     byId('scheme').handlers.change({ target: { value: scheme } });
     assert.equal(root.dataset.scheme, scheme);
     assert.equal(storage.get('stretch-scheme'), scheme);
@@ -826,7 +863,7 @@ test('theme, color scheme and chime controls restore and save their preferences'
   assert.equal(storage.get('stretch-scheme'), 'plum');
   byId('theme').handlers.click();
   assert.equal(root.dataset.scheme, 'plum');
-  assert.equal(meta.content, '#24162b');
+  assert.equal(meta.content, '#1B1B1B');
   byId('hold-duration').value = '30';
   byId('hold-duration').handlers.change();
   assert.equal(byId('hold-countdown').textContent, '0:30');
@@ -1052,9 +1089,7 @@ test('real ES module graph initializes Move and all main navigation routes', asy
       assert.equal(get(screenId).hidden, false, buttonId);
       if (panelId) assert.equal(get(panelId).hidden, false, buttonId);
     };
-    screen('browse-library', 'library');
-    assert.ok(get('library-list').children.length);
-    screen('library-exercises', 'fitness', 'fitness-exercises');
+    screen('browse-library', 'fitness', 'fitness-exercises');
     assert.ok(get('exercise-list').children.length);
     get('exercise-list').children.find(row => row.textContent.startsWith('Push-up')).click();
     assert.equal(get('exercise-card').open, true);
@@ -1062,7 +1097,7 @@ test('real ES module graph initializes Move and all main navigation routes', asy
     customTab.click();
     assert.equal(get('fitness-custom').hidden, false);
     get('editor-back').click();
-    assert.equal(get('fitness-strength').hidden, false);
+    assert.equal(get('stretch').hidden, false);
     screen('strength-library', 'fitness', 'fitness-exercises');
     exerciseTab.click();
     screen('nav-home', 'home');
@@ -1071,7 +1106,7 @@ test('real ES module graph initializes Move and all main navigation routes', asy
     assert.equal(get('preview').hidden, false);
     stretchBack.click();
     assert.equal(get('stretch').hidden, false);
-    screen('stretch-library', 'library');
+    screen('stretch-library', 'fitness', 'fitness-exercises');
     screen('nav-home', 'home');
     screen('quick-stretch', 'stretch');
     screen('stretch-custom', 'fitness', 'fitness-custom');
@@ -1083,10 +1118,11 @@ test('real ES module graph initializes Move and all main navigation routes', asy
     get('saved-routine-start').click();
     assert.equal(get('exercise-card').open, true);
     get('exercise-close').click();
-    screen('saved-routine-back', 'fitness', 'fitness-strength');
-    screen('strength-custom', 'fitness', 'fitness-custom');
-    screen('editor-back', 'fitness', 'fitness-strength');
+    screen('saved-routine-back', 'stretch');
+    screen('home-create', 'fitness', 'fitness-custom');
+    screen('editor-back', 'stretch');
     screen('nav-home', 'home');
+    screen('quick-movement', 'fitness', 'fitness-cardio');
     screen('quick-cardio', 'fitness', 'fitness-cardio');
     get('quick-activity').click();
     assert.equal(get('activity-card').open, true);

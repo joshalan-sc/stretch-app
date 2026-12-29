@@ -71,7 +71,7 @@ const additions = [
   ['stabilityBallCurl', 'Stability ball hamstring curl', 'Hamstrings & glutes', 'Stability ball', 'Lie on your back with heels on the ball. Lift your hips and roll the ball toward you.', 'reps', 'Intermediate', false],
 ];
 exercises.push(...additions.map(([id, name, area, equipment, cue, mode, difficulty, weighted]) => ({
-  id, name, area, equipment, cue, mode, difficulty, weighted, illustrated: false,
+  id, name, area, equipment, cue, mode, difficulty, weighted, illustrated: ['bandPullApart', 'bandCurl', 'bandPress', 'stepUp'].includes(id),
 })));
 
 export const swapGroups = [
@@ -79,3 +79,28 @@ export const swapGroups = [
   [['row', 'Dumbbell'], ['bandRow', 'Band alternative']],
   [['burpee', 'Standard'], ['stepBurpee', 'No-jump alternative']],
 ];
+
+const guided = [
+  ['march', 'March in place', 'Aerobics', 'Legs, Core', 'Lift one knee at a time and swing your arms gently.', 'Marche sur place', 'Levez un genou à la fois et balancez doucement les bras.'],
+  ['stepTouch', 'Step touch', 'Aerobics', 'Legs, Hips', 'Step to one side and tap your other foot beside it. Alternate sides.', 'Pas touché', 'Faites un pas de côté et rapprochez l’autre pied en le posant légèrement. Alternez.'],
+  ['highKnees', 'High knees', 'Aerobics', 'Legs, Core', 'Lift each knee in turn. Keep a brisk, controlled rhythm.', 'Montées de genoux', 'Levez les genoux en alternance à un rythme soutenu et contrôlé.'],
+  ['heelKicks', 'Heel kicks', 'Aerobics', 'Legs, Hamstrings', 'Bring each heel toward your seat in turn and place the foot softly.', 'Talons-fesses', 'Ramenez chaque talon vers les fesses et reposez le pied doucement.'],
+  ['shadowBox', 'Shadow boxing', 'Aerobics', 'Shoulders, Core', 'Alternate gentle punches at chest height with soft knees.', 'Boxe dans le vide', 'Alternez des coups de poing doux à hauteur de poitrine, genoux souples.'],
+  ['skaterStep', 'Skater step', 'Aerobics', 'Legs, Hips', 'Step sideways and tap your free foot behind. Alternate without jumping.', 'Pas de patineur', 'Faites un pas de côté et touchez le sol derrière avec l’autre pied. Alternez sans sauter.'],
+  ['stepJack', 'Step-out jack', 'Aerobics', 'Legs, Shoulders', 'Step one foot out as your arms rise. Return and change sides.', 'Écart latéral sans saut', 'Écartez un pied en levant les bras. Revenez et changez de côté.'],
+  ['singleBalance', 'Single-leg balance', 'Balance', 'Ankles, Core', 'Stand tall and lift one foot just off the floor. Use a wall for support if needed.', 'Équilibre sur une jambe', 'Tenez-vous droit et soulevez légèrement un pied. Appuyez-vous au mur si nécessaire.'],
+  ['wallPushup', 'Wall push-up', 'Strength', 'Chest, Triceps', 'Place your palms on a wall and bend your elbows to bring your chest toward it.', 'Pompes au mur', 'Placez les paumes au mur et pliez les coudes pour rapprocher la poitrine.'],
+  ['seatedHeel', 'Seated heel raise', 'Mobility', 'Ankles, Calves', 'Sit with both feet flat. Lift your heels, then lower them slowly.', 'Montées de talons assis', 'Assis, pieds à plat, soulevez les talons puis redescendez lentement.', 'seated', 'Bodyweight + Chair', 'reps'],
+  ['tandemBalance', 'Heel-to-toe balance', 'Balance', 'Ankles, Core', 'Place one foot just in front of the other. Keep your eyes forward and stand near a wall.', 'Équilibre talon-pointe', 'Placez un pied juste devant l’autre. Regardez devant vous et restez près d’un mur.', 'standing', 'Bodyweight'],
+  ['heelSlide', 'Pilates heel slide', 'Strength', 'Core, Hips', 'On your back, slide one heel away and return. Alternate legs while keeping the pelvis steady.', 'Glissement du talon Pilates', 'Sur le dos, éloignez un talon puis ramenez-le. Alternez en gardant le bassin stable.', 'floor', 'Bodyweight + Mat', 'reps'],
+  ['seatedHamstring', 'Seated hamstring reach', 'Stretch', 'Hamstrings, Legs', 'Sit near the edge of a stable chair. Extend one leg with heel down and lean forward slightly from the hips. Change sides.', 'Étirement assis des ischio-jambiers', 'Asseyez-vous au bord d’une chaise stable. Tendez une jambe, talon au sol, et penchez-vous légèrement depuis les hanches. Changez de côté.', 'seated', 'Bodyweight + Chair'],
+  ['chairStand', 'Chair sit-to-stand', 'Strength', 'Legs, Hips', 'Sit on a stable chair. Press through both feet to stand, then sit with control.', 'Assis-debout sur chaise', 'Asseyez-vous sur une chaise stable. Poussez sur les pieds pour vous lever, puis rasseyez-vous avec contrôle.'],
+];
+export const guidedFrench = Object.fromEntries(guided.map(([id, , , , , name, cue]) => [id, [name, cue]]));
+exercises.push(...guided.map(([id, name, category, area, cue, , , position = 'standing', gear, mode]) => ({
+  id, name, category: category.toLowerCase(), area, cue, position,
+  equipment: gear ?? (id === 'wallPushup' ? 'Bodyweight + Wall' : id === 'chairStand' ? 'Bodyweight + Chair' : 'Bodyweight'),
+  mode: mode ?? (category === 'Strength' ? 'reps' : 'seconds'), difficulty: id === 'highKnees' ? 'Intermediate' : 'Beginner',
+  tags: [...(id === 'heelSlide' ? ['Pilates', 'Stability'] : category === 'Balance' ? ['Stability'] : []), id === 'highKnees' ? 'Higher impact' : 'Low impact', id === 'highKnees' ? 'More noise' : 'Quiet',
+    ['stepTouch', 'skaterStep', 'stepJack'].includes(id) ? 'Side space' : 'Small space'],
+})));

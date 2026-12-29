@@ -1,5 +1,5 @@
 // English source strings are stable keys. User-entered text is passed through untouched.
-import { exercises } from './exercises.js';
+import { exercises, guidedFrench } from './exercises.js';
 import { stretches } from './library.js';
 
 const french = {
@@ -50,7 +50,7 @@ const french = {
   'Name or nickname (optional)': 'Nom ou surnom (facultatif)', 'Save name': 'Enregistrer le nom',
   Dark: 'Sombre', 'Dark theme': 'Thème sombre', 'Chime off': 'Son désactivé', 'Chime on': 'Son activé',
   Chime: 'Signal sonore', 'Color scheme': 'Couleurs', Navy: 'Bleu marine', Plum: 'Prune', Slate: 'Ardoise',
-  Red: 'Rouge', Yellow: 'Jaune', Green: 'Vert', Orange: 'Orange', Brown: 'Brun',
+  Red: 'Rouge', Yellow: 'Jaune', Green: 'Vert', Orange: 'Orange', Brown: 'Brun', Lime: 'Vert lime', Movement: 'Activité',
   'Daily activity goal in minutes': 'Objectif quotidien en minutes', 'Save goal': 'Enregistrer l’objectif',
   'Disable goal': 'Désactiver l’objectif', 'About Move': 'À propos de Move',
   'Move is a free personal movement journal, exercise guide and progress tracker. It has no ads or registration. Your records stay in this browser. Export a backup before clearing site data or changing devices.': 'Move est un journal d’activité gratuit, un guide d’exercices et un outil de suivi des progrès, sans publicité ni inscription. Vos données restent dans ce navigateur. Exportez une sauvegarde avant d’effacer les données du site ou de changer d’appareil.',
@@ -164,7 +164,33 @@ const french = {
   entry: 'entrée', entries: 'entrées', set: 'série', sets: 'séries',
   'If the language changed, reopen Move to apply it.': 'Si la langue a changé, rouvrez Move pour l’appliquer.',
   'Restore profile and preferences from this backup? Your current profile and preferences will be replaced.': 'Restaurer le profil et les préférences de cette sauvegarde ? Vos préférences et votre profil actuels seront remplacés.',
-  'Version 15.3 · Release 15.3': 'Version 15.3 · Édition 15.3',
+  'Version 16.1 · Release 16.1': 'Version 16.1 · Édition 16.1',
+  Menu: 'Menu', Filters: 'Filtres', 'Custom exercises': 'Exercices personnalisés', 'Start a routine': 'Démarrer une routine', 'Create a routine': 'Créer une routine',
+  'My progress': 'Mes progrès', 'Routine browser': 'Bibliothèque de routines',
+  'Activity log': 'Journal d’activité', 'Search routines': 'Rechercher des routines',
+  'Search exercises': 'Rechercher des exercices', Mixed: 'Mixte', Custom: 'Personnalisé',
+  Aerobics: 'Aérobic', Balance: 'Équilibre', Tag: 'Étiquette', Favourites: 'Favoris',
+  'Clear filters': 'Effacer les filtres', 'Add to favourites': 'Ajouter aux favoris',
+  'Remove from favourites': 'Retirer des favoris', 'Add to routine': 'Ajouter à une routine',
+  'Easier version': 'Version plus facile', 'Harder version': 'Version plus difficile',
+  'No matching routines.': 'Aucune routine correspondante.', 'Low impact': 'Faible impact',
+  'Higher impact': 'Impact élevé', 'More noise': 'Plus bruyant', Quiet: 'Silencieux',
+  'Small space': 'Petit espace', 'Side space': 'Espace latéral', Floor: 'Au sol',
+  Seated: 'Assis', Chair: 'Chaise', Wall: 'Mur', 'Timed movement': 'Mouvement chronométré',
+  'Left knee raised': 'Genou gauche levé', 'Right knee raised': 'Genou droit levé', 'Step sideways': 'Pas de côté',
+  'Left heel lifted': 'Talon gauche levé', 'Right heel lifted': 'Talon droit levé', Guard: 'Garde',
+  Punch: 'Coup de poing', 'Tap behind': 'Toucher derrière', 'Step and reach': 'Pas et extension',
+  'Up to 5 minutes': 'Jusqu’à 5 minutes', 'Up to 10 minutes': 'Jusqu’à 10 minutes', 'Up to 20 minutes': 'Jusqu’à 20 minutes',
+  'Morning mobility': 'Mobilité du matin', 'Bodyweight full body': 'Corps entier au poids du corps',
+  'Dumbbell full body': 'Corps entier avec haltères', 'Band strength': 'Renforcement avec élastique',
+  'Low-impact aerobics': 'Aérobic à faible impact', 'Standing movement': 'Mouvements debout',
+  'Mixed full body': 'Corps entier mixte', 'Estimated duration': 'Durée estimée',
+  Mat: 'Tapis', Stability: 'Stabilité', 'Heel extended': 'Talon avancé', 'Arms forward': 'Bras vers l’avant',
+  'Hands at chest': 'Mains à la poitrine', 'Foot on step': 'Pied sur la marche', 'Standing on step': 'Debout sur la marche',
+  'Also tagged': 'Autre étiquette', 'Keep moving': 'Continuez à bouger', 'Timed hold': 'Maintien chronométré',
+  Repetitions: 'Répétitions', 'Favourites updated.': 'Favoris mis à jour.',
+  'Invalid exercise favourites.': 'Favoris d’exercice invalides.',
+  'Illustration pending review': 'Illustration en attente de vérification',
   Exercise: 'Exercice', 'Update now': 'Mettre à jour', Later: 'Plus tard',
   'Freestyle workout': 'Séance libre', 'Start freestyle workout': 'Démarrer une séance libre',
   'Resume freestyle workout': 'Reprendre la séance libre', 'Add exercise': 'Ajouter un exercice',
@@ -183,6 +209,7 @@ const french = {
 };
 
 const movementTranslations = {
+  ...guidedFrench,
   reach: ['Étirement vers le haut', 'Étirez les bras vers le haut en gardant les côtes détendues.'],
   side: ['Inclinaison latérale', 'Étirez-vous vers le haut puis inclinez-vous doucement du côté indiqué.'],
   chest: ['Ouverture de la poitrine', 'Tournez les paumes vers l’avant et ouvrez doucement la poitrine.'],
