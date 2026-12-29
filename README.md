@@ -36,6 +36,13 @@ Timed presets start with five seconds to prepare. The preview includes that time
 3. Launch from the home screen. After the first online load, close the app, switch on airplane mode, and reopen it. Start a routine, lock the phone or switch apps, and check that it returns paused. Check that the screen stays on during an active session and the optional chime plays during the final seconds of a hold.
 
 
+## Version 16.2
+
+- The routine browser lists personal routines first. Rows show an estimated duration, movement count, category and optional intensity. New preloaded routines use movements already in the library.
+- Guided and freestyle workouts can record independently editable sets. Timed exercises prioritise the countdown, and optional rest timers are available while exercising and between rounds.
+- Guided routines and stretch presets offer another round before saving. Save groups the actual results under one workout without editing its template.
+- Backups retain their existing format version. New entries can include set results, round numbers and stretch-preset hold details. Old entries with a single rep, weight or duration value still work.
+
 ## Version 16.1
 
 - Light and dark themes use neutral backgrounds. The accent is selected separately in Settings, including the new Lime option.

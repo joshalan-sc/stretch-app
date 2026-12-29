@@ -171,7 +171,7 @@ test('worker caches the local app shell and serves a GitHub Pages project path o
   listeners.install({ waitUntil(promise) { task = promise; } });
   await assert.rejects(task, /Release file does not match:.*fitness-data\.js/);
   assert.equal(deleted.length, 1);
-  assert.ok(deleted[0].startsWith('stretch-app:' + scope + ':v16.1:'));
+  assert.ok(deleted[0].startsWith('stretch-app:' + scope + ':v16.2:'));
   deleted.length = 0;
   staleDataModule = false;
   listeners.install({ waitUntil(promise) { task = promise; } });
@@ -387,19 +387,23 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('exercise-form').onsubmit(event);
   assert.equal(get('exercise-card').open, false);
   assert.equal(get('fitness-complete').hidden, false);
+  assert.equal(get('fitness-title').textContent, 'Round finished');
+  assert.equal(fitness.canReload(), false);
+  get('routine-finish').onclick();
   assert.equal(get('fitness-title').textContent, 'Routine complete');
   assert.equal(get('routine-summary-name').textContent, 'Morning');
   assert.equal(get('routine-summary-time').textContent, '1:10');
   assert.equal(get('routine-summary-count').textContent, '2 movements logged');
   assert.equal(get('routine-summary-items').children[0].children[0].textContent, 'Knee push-up');
-  assert.equal(get('routine-summary-items').children[0].children[1].textContent, '2 sets × 10 reps');
-  assert.equal(get('routine-summary-items').children[1].children[1].textContent, '1:00 · Both sides');
+  assert.equal(get('routine-summary-items').children[0].children[1].textContent, 'Round 1 · 2 sets × 10 reps');
+  assert.equal(get('routine-summary-items').children[1].children[1].textContent, 'Round 1 · 1:00 · Both sides');
   get('routine-summary-done').onclick();
   assert.equal(latestScreen, 'home');
   get('strength-routines').children[0].events.click();
   get('saved-routine-start').onclick();
   get('exercise-skip').onclick();
   get('exercise-skip').onclick();
+  get('routine-finish').onclick();
   assert.equal(get('fitness-title').textContent, 'Routine finished');
   assert.equal(get('routine-summary-count').textContent, '0 movements logged · 2 skipped');
   assert.equal(get('routine-summary-items').children.length, 0);
@@ -444,9 +448,9 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('disable-goal').onclick();
   assert.equal(get('today-goal-meter').hidden, true);
   assert.ok(plotted.some(chart => chart.options.trend && chart.points[0].value === 76.2));
-  assert.ok(plotted.some(chart => chart.options.daily && chart.points[0].value === 16));
+  assert.ok(plotted.some(chart => chart.options.daily && Math.abs(chart.points[0].value - (16 + 10 / 60)) < 0.001));
   get('exercise-list').children.find(row => /^Knee push-up/.test(row.textContent)).events.click();
-  assert.match(get('exercise-last').textContent, /2 × 10 reps/);
+  assert.match(get('exercise-last').textContent, /2 sets × 10 reps/);
   get('exercise-close').onclick();
   get('quick-activity').onclick();
   assert.equal(get('activity-date').value, localDay());
@@ -562,6 +566,8 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   assert.ok(updated().entries.some(entry => entry.movement === custom.id));
   get('exercise-list').children.find(row => row.textContent.includes('Sample band move')).events.click();
   assert.equal(get('exercise-note').value, 'Sample setup');
+  get('exercise-note-remove').onclick();
+  assert.equal(updated().setupNotes[custom.id], undefined);
   get('edit-exercise').onclick();
   get('custom-exercise-name').value = 'Renamed band move';
   get('custom-exercise-form').onsubmit(event);
@@ -581,7 +587,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   assert.ok(!get('strength-routines').children.some(row => row.children[0].textContent === 'Evening stretch'));
   const stretchRow = get('stretch-routines').children[0];
   assert.equal(stretchRow.className, 'preset');
-  assert.match(stretchRow.children[1].textContent, /min$/);
+  assert.match(stretchRow.children[1].textContent, /≈ 1:10 · 1 exercise · Stretch/);
   fitness.editPreset(routines[0]);
   get('custom-name').value = 'Morning mobility';
   get('custom-movement').value = 'stretch-anklePumps';
@@ -621,7 +627,8 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('exercise-skip').onclick();
   assert.equal(get('routine-summary-time').textContent, '0:45');
   assert.equal(get('routine-summary-count').textContent, '1 movement logged · 1 skipped');
-  assert.equal(get('routine-summary-items').children[0].children[1].textContent, '1 set × 20 reps');
+  assert.equal(get('routine-summary-items').children[0].children[1].textContent, 'Round 1 · 1 set × 20 reps');
+  get('routine-finish').onclick();
   get('exercise-form').onsubmit(event);
   assert.equal(updated().entries.length, priorData.entries.length + 1);
   get('browse-fitness').events.click();
@@ -632,7 +639,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('exercise-reps').value = '12';
   get('exercise-form').onsubmit(event);
   assert.equal(get('freestyle-items').children.length, 1);
-  assert.equal(updated().workouts, undefined);
+  assert.equal(updated().workouts.length, (priorData.workouts?.length ?? 0) + 1);
   const resumed = initFitness({ show() {}, unlockAudio() {}, playChime() {} });
   assert.equal(resumed.canReload(), false);
   get('freestyle-start').onclick();
@@ -648,7 +655,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('exercise-form').onsubmit(event);
   assert.equal(get('freestyle-items').children.length, 2);
   get('freestyle-save-routine').onclick();
-  const completedWorkout = updated().workouts[0];
+  const completedWorkout = updated().workouts.at(-1);
   assert.equal(completedWorkout.items.length, 2);
   assert.equal(updated().entries.find(entry => entry.id === completedWorkout.items[0]).reps, 14);
   assert.equal(get('fitness-custom').hidden, false);
@@ -664,11 +671,11 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('custom-name').value = 'Reordered copy';
   get('routine-form').onsubmit(event);
   assert.deepEqual(updated().routines.find(routine => routine.name === 'Reordered copy').items, ['squat', 'pushup']);
-  assert.deepEqual(updated().workouts[0], completedWorkout);
+  assert.deepEqual(updated().workouts.at(-1), completedWorkout);
   get('strength-routines').children.find(row => row.children[0].textContent === 'Reordered copy').events.click();
   get('delete-routine').onclick();
   assert.ok(!updated().routines.some(routine => routine.name === 'Reordered copy'));
-  assert.deepEqual(updated().workouts[0], completedWorkout);
+  assert.deepEqual(updated().workouts.at(-1), completedWorkout);
   const minutesBeforeWorkout = Number.parseFloat(get('today-minutes').textContent);
   get('freestyle-start').onclick();
   get('freestyle-add').onclick();
@@ -689,7 +696,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   assert.equal(Number.parseFloat(get('today-minutes').textContent), minutesBeforeWorkout + 1.5);
   get('routine-category').value = 'aerobics';
   get('routine-category').onchange();
-  assert.equal(get('unified-routines').children.length, 3);
+  assert.equal(get('unified-routines').children.length, 8);
   get('routine-search').value = 'low-impact';
   get('routine-search').oninput();
   assert.equal(get('unified-routines').children.length, 1);
@@ -724,6 +731,80 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('exercise-favourites').checked = true;
   get('exercise-favourites').onchange();
   assert.equal(get('exercise-list').children.length, 1);
+
+  get('routine-category').value = '';
+  get('routine-search').value = '';
+  get('home-create').onclick();
+  get('custom-name').value = 'Variable-set circuit';
+  get('custom-intensity').value = 'Moderate';
+  for (const id of ['goblet', 'stretch-frontPlank']) {
+    get('custom-movement').value = id;
+    get('custom-add').onclick();
+  }
+  get('routine-form').onsubmit(event);
+  const template = updated().routines.find(item => item.name === 'Variable-set circuit');
+  assert.equal(template.intensity, 'Moderate');
+  get('my-routines').children.find(row => row.children[0].textContent === template.name).events.click();
+  get('saved-routine-start').onclick();
+  get('exercise-reps').value = '20';
+  get('exercise-weight').value = '8';
+  get('exercise-complete-set').onclick();
+  get('exercise-rest-15').onclick();
+  get('exercise-rest-extend').onclick();
+  assert.equal(get('exercise-rest-clock').textContent, '0:30');
+  time += 30000;
+  tick();
+  assert.equal(get('exercise-rest-status').textContent, 'Rest complete');
+  get('exercise-copy-set').onclick();
+  assert.equal(Number(get('exercise-reps').value), 20);
+  get('exercise-reps').value = '15';
+  get('exercise-weight').value = '10';
+  get('exercise-complete-set').onclick();
+  get('exercise-completed-sets').children[0].children[1].events.click();
+  get('exercise-reps').value = '18';
+  get('exercise-complete-set').onclick();
+  get('exercise-reps').value = '7';
+  get('exercise-complete-set').onclick();
+  get('exercise-completed-sets').children[2].children[2].events.click();
+  get('exercise-form').onsubmit(event);
+  assert.equal(get('exercise-timer-toggle').textContent, 'Start timer');
+  get('exercise-timer-toggle').onclick();
+  assert.equal(get('exercise-clock').textContent, '0:05');
+  time += 10000;
+  tick();
+  get('exercise-timer-toggle').onclick();
+  assert.equal(get('exercise-timer-toggle').textContent, 'Resume');
+  get('exercise-timer-finish').onclick();
+  get('exercise-complete-set').onclick();
+  get('exercise-form').onsubmit(event);
+  const before = updated().workouts.length;
+  get('round-rest-60').onclick();
+  get('round-rest-cancel').onclick();
+  get('routine-repeat').onclick();
+  assert.match(get('exercise-position').textContent, /Round 2/);
+  get('exercise-reps').value = '10';
+  get('exercise-weight').value = '12';
+  get('exercise-complete-set').onclick();
+  get('exercise-form').onsubmit(event);
+  get('exercise-skip').onclick();
+  assert.equal(updated().workouts.length, before);
+  get('routine-finish').onclick();
+  get('routine-finish').onclick();
+  assert.equal(updated().workouts.length, before + 1);
+  const circuit = updated().workouts.at(-1);
+  const circuitResults = circuit.items.map(id => updated().entries.find(entry => entry.id === id));
+  assert.deepEqual(circuitResults.map(entry => entry.round), [1, 1, 2]);
+  assert.deepEqual(circuitResults.map(entry => entry.setResults), [
+    [{ reps: 18, kg: 8 }, { reps: 15, kg: 10 }], [{ seconds: 5 }], [{ reps: 10, kg: 12 }],
+  ]);
+  assert.deepEqual(updated().routines.find(item => item.id === template.id), template);
+  assert.deepEqual(mergeBackup(updated(), updated()).workouts.at(-1), circuit);
+  const presetRounds = [[{ movement: 'stretch-upwardSalute', seconds: 15 }], [{ movement: 'stretch-side', seconds: 20, side: 'Left' }]];
+  assert.equal(resumed.logPreset('multi-round-preset', 5, 35, undefined, presetRounds), true);
+  assert.deepEqual(updated().entries.find(entry => entry.id === 'multi-round-preset').presetRounds, presetRounds);
+  get('undo-preset').onclick();
+  assert.ok(!updated().entries.some(entry => entry.id === 'multi-round-preset'));
+
 });
  
 test('progress charts keep irregular measurement dates and group timed activity by local day', () => {
@@ -906,9 +987,15 @@ test('theme, color scheme and chime controls restore and save their preferences'
   time += 305000;
   tick();
   tick();
-  assert.deepEqual(completed, [['2', 5, 260]]);
-  assert.equal(byId('finished-time').textContent, '5:05');
-  assert.equal(byId('finished-holds').children.length, routines[0].holds.length);
+  assert.deepEqual(completed, []);
+  byId('preset-repeat').handlers.click();
+  time += 305000;
+  tick();
+  byId('preset-finish').handlers.click();
+  assert.deepEqual(completed.map(entry => entry.slice(0, 3)), [['2', 5, 520]]);
+  assert.equal(completed[0][4].length, 2);
+  assert.equal(byId('finished-time').textContent, '10:10');
+  assert.equal(byId('finished-holds').children.length, routines[0].holds.length * 2);
   byId('presets').children[0].handlers.click();
   byId('start').handlers.click();
   byId('skip').handlers.click();
@@ -917,7 +1004,8 @@ test('theme, color scheme and chime controls restore and save their preferences'
   tick();
   assert.equal(byId('finished-time').textContent, '4:30');
   assert.equal(byId('finished-holds').children.length, routines[0].holds.length - 1);
-  assert.deepEqual(completed, [['2', 5, 260], ['3', 5, 230]]);
+  byId('preset-finish').handlers.click();
+  assert.deepEqual(completed.map(entry => entry.slice(0, 3)), [['2', 5, 520], ['3', 5, 230]]);
 });
 
 
@@ -1203,3 +1291,4 @@ test('startup recovery handles a broken module without altering saved records', 
   handlers.controllerchange();
   assert.equal(reloaded, true);
 });
+

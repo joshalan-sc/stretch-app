@@ -124,7 +124,7 @@ if (browserHistory) {
   window.addEventListener('popstate', event => {
     historyPending = false;
     const modal = document.querySelector('dialog[open]');
-    if (session || fitness?.isWorkoutActive?.()) {
+    if (session || presetReview || fitness?.isWorkoutActive?.()) {
       browserHistory.pushState({ moveView: currentView, moveDepth: (event.state?.moveDepth ?? 0) + 1, ...(modal ? { moveDialog: modal.id } : {}) }, '');
       return;
     }
@@ -301,28 +301,41 @@ function renderHold(withChime = false) {
   }
 }
 
+let presetReview;
+let presetRun;
+
 function finish(completed) {
-  const { routine, logId, skipped, skippedByStep } = session;
+  const { routine, skipped, skippedByStep } = session;
   session = undefined;
   releaseWakeLock();
   if (completed) {
-    const seconds = routineSeconds(routine) - skipped;
-    const activeSeconds = routine.steps.reduce((total, step, index) => total + (step.kind === 'hold'
-      ? step.seconds - (skippedByStep.get(index) ?? 0) : 0), 0);
-    fitness?.logPreset(logId, routine.minutes, activeSeconds, ...(routine.edited && !routine.defaultName ? [routine.name] : []));
-    byId('finished-title').textContent = t(skipped ? 'Routine finished' : 'Routine complete');
-    byId('finished-routine').textContent = routine.edited && !routine.defaultName ? routine.name : t(routine.name);
-    byId('finished-time').textContent = formatTime(seconds);
-    byId('finished-message').textContent = t(skipped ? 'Your routine has ended.' : 'Well done!');
     const holds = routine.steps.flatMap((step, index) => {
-      const performed = step.seconds - (skippedByStep.get(index) ?? 0);
-      if (step.kind !== 'hold' || performed <= 0) return [];
-      const row = document.createElement('li');
-      row.textContent = displayName(step) + ' · ' + formatTime(performed);
-      return [row];
+      const seconds = step.seconds - (skippedByStep.get(index) ?? 0);
+      if (step.kind !== 'hold' || seconds <= 0) return [];
+      return [{ movement: 'stretch-' + step.pose, seconds, ...(step.side ? { side: step.side } : {}), name: displayName(step) }];
     });
-    byId('finished-holds').replaceChildren(...holds);
-    byId('finished-holds-heading').hidden = !holds.length;
+    presetRun.rounds.push(holds);
+    presetRun.skipped += skipped;
+    presetRun.seconds += routineSeconds(routine) - skipped;
+    presetReview = presetRun;
+    byId('finished-title').textContent = t('Round finished');
+    byId('finished-routine').textContent = routineName(routine);
+    byId('finished-time').textContent = formatTime(presetRun.seconds);
+    byId('finished-message').textContent = t('Review your workout.');
+    const rows = presetRun.rounds.flatMap((round, index) => round.map(hold => {
+      const row = document.createElement('li');
+      row.textContent = (presetRun.rounds.length > 1 ? t('Round') + ' ' + (index + 1) + ' · ' : '') + hold.name + ' · ' + formatTime(hold.seconds);
+      return row;
+    }));
+    byId('finished-holds').replaceChildren(...rows);
+    byId('finished-holds-heading').hidden = !rows.length;
+    byId('preset-round-actions').hidden = byId('preset-rest-panel').hidden = false;
+    byId('preset-rest-panel').open = false;
+    byId('preset-return').hidden = byId('undo-preset').hidden = true;
+    byId('preset-log-status').textContent = '';
+    show('finished', 'finished-title', 'home');
+  } else if (presetRun.rounds.length) {
+    presetReview = presetRun;
     show('finished', 'finished-title', 'home');
   } else if (browserHistory?.state?.moveDepth > 0) {
     goBack();
@@ -330,6 +343,27 @@ function finish(completed) {
     openPreview(routine);
   }
 }
+
+byId('preset-finish').addEventListener('click', () => {
+  if (!presetReview) return;
+  fitness?.stopRest?.();
+  const { routine, id, rounds, skipped } = presetReview;
+  const seconds = rounds.flat().reduce((total, hold) => total + hold.seconds, 0);
+  const name = routine.edited && !routine.defaultName ? routine.name : undefined;
+  if (fitness?.logPreset(id, routine.minutes, seconds, name, rounds) === false) return;
+  presetReview = presetRun = undefined;
+  byId('finished-title').textContent = t(skipped ? 'Routine finished' : 'Routine complete');
+  byId('finished-message').textContent = t(seconds ? 'Well done!' : 'No exercises were logged this time.');
+  byId('preset-round-actions').hidden = byId('preset-rest-panel').hidden = true;
+  byId('preset-return').hidden = false;
+  byId('finished-title').focus();
+});
+byId('preset-repeat').addEventListener('click', () => {
+  if (!presetReview) return;
+  fitness?.stopRest?.();
+  presetReview = undefined;
+  startRoutine(presetRun.routine, true);
+});
 
 function render(withChime = false) {
   if (!session) return;
@@ -479,7 +513,9 @@ function renderPresets(presets = routines) {
     const title = document.createElement('strong');
     title.textContent = routine.edited && !routine.defaultName ? routine.name : t(routine.name);
     const duration = document.createElement('span');
-    duration.textContent = routineDuration(routine);
+    duration.className = 'routine-meta';
+    const exerciseCount = routine.holds.filter(hold => hold.side !== 'Right').length;
+    duration.textContent = '≈ ' + routineDuration(routine) + ' · ' + exerciseCount + ' ' + t('exercises') + ' · ' + t('Stretch') + ' · ' + t('Low');
     const arrow = document.createElement('span');
     arrow.textContent = t('→');
     arrow.setAttribute('aria-hidden', 'true');
@@ -497,7 +533,8 @@ function openStretch() {
   show('stretch', 'stretch-presets-title', 'home');
 }
 document.querySelectorAll('[data-stretch]').forEach(button => button.addEventListener('click', openStretch));
-function startRoutine(routine) {
+function startRoutine(routine, anotherRound = false) {
+  if (!anotherRound) presetRun = { routine, id: crypto.randomUUID(), rounds: [], skipped: 0, seconds: 0 };
   selected = routine;
   unlockAudio();
   let total = 0;
@@ -506,7 +543,7 @@ function startRoutine(routine) {
     total += step.seconds;
     return previous;
   });
-  session = { routine: selected, timer: createTimer(selected.steps), elapsed, total, shown: -1, logId: crypto.randomUUID(), skipped: 0, skippedByStep: new Map() };
+  session = { routine: selected, timer: createTimer(selected.steps), elapsed, total, shown: -1, skipped: 0, skippedByStep: new Map() };
   byId('session-name').textContent = routineName(selected);
   session.timer.resume();
   render();
@@ -566,7 +603,7 @@ fitness = initFitness({ show, unlockAudio, playChime, renderPresets, openStretch
 });
 byId('language').value = languagePreference();
 byId('apply-language').onclick = () => {
-  if (session || holdRunning || byId('stretch-card').open || !fitness.canReload()) {
+  if (session || presetReview || holdRunning || byId('stretch-card').open || !fitness.canReload()) {
     byId('language-status').textContent = t('Finish or save your current session before changing language.');
     return;
   }
@@ -590,7 +627,7 @@ if ('serviceWorker' in navigator) {
   let registration;
   let applying = false;
   let dismissedWorker;
-  const canUpdate = () => !session && !holdRunning && !byId('stretch-card').open && fitness.canReload();
+  const canUpdate = () => !session && !presetReview && !holdRunning && !byId('stretch-card').open && fitness.canReload();
   const message = text => {
     byId('update-status').textContent = t(text);
     byId('update-notice').textContent = t(text);

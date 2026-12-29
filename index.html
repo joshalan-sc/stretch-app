@@ -133,6 +133,9 @@
       </div>
       </details>
       <p id="routine-empty" role="status" hidden>No matching routines.</p>
+      <h2 id="my-routines-title" class="routine-group">My routines</h2>
+      <div id="my-routines" class="fitness-list"></div>
+      <h2 id="preloaded-routines-title" class="routine-group">Preloaded routines</h2>
       <div id="presets"></div>
       <div id="unified-routines" class="fitness-list"></div>
       <div id="stretch-routines" class="fitness-list"></div>
@@ -156,6 +159,22 @@
         </div>
         <h2 id="routine-summary-heading">Exercises logged</h2>
         <ul id="routine-summary-items" class="fitness-list" aria-labelledby="routine-summary-heading"></ul>
+        <div id="routine-round-actions" class="fitness-nav" hidden>
+          <button id="routine-finish" class="primary" type="button">Finish and save workout</button>
+          <button id="routine-repeat" type="button">Start another round</button>
+        </div>
+        <details class="workout-rest" id="round-rest-panel" hidden>
+          <summary>Rest timer</summary>
+          <div class="fitness-nav">
+            <button type="button" id="round-rest-15">15 s</button><button type="button" id="round-rest-30">30 s</button>
+            <button type="button" id="round-rest-60">60 s</button><button type="button" id="round-rest-90">90 s</button>
+          </div>
+          <div id="round-rest-active" class="fitness-nav" hidden>
+            <output id="round-rest-clock" aria-label="Rest time remaining"></output>
+            <button type="button" id="round-rest-extend">Extend by 15 s</button><button type="button" id="round-rest-cancel">Skip rest</button>
+          </div>
+          <p id="round-rest-status" role="status"></p>
+        </details>
         <button id="routine-summary-done" class="primary start" type="button">Done</button>
       </div>
       <div id="fitness-routine" hidden>
@@ -204,6 +223,9 @@
         <h2 id="routine-editor-title">Build a routine</h2>
         <form id="routine-form">
           <label>Routine name<input id="custom-name" maxlength="80" required></label>
+          <label id="custom-intensity-label">Intensity<select id="custom-intensity">
+            <option value="">Optional</option><option>Low</option><option>Moderate</option><option>High</option>
+          </select></label>
           <div class="fitness-fields">
             <label>Filter movements<input id="custom-search" type="search" placeholder="Name, body area or equipment"></label>
             <label>Movement<select id="custom-movement"></select></label>
@@ -308,8 +330,24 @@
       <h2 id="finished-holds-heading">Stretch time</h2>
       <ul id="finished-holds" class="fitness-list" aria-labelledby="finished-holds-heading"></ul>
       <p id="preset-log-status" role="status"></p>
+      <div id="preset-round-actions" class="fitness-nav" hidden>
+        <button id="preset-finish" type="button" class="primary">Finish and save workout</button>
+        <button id="preset-repeat" type="button">Start another round</button>
+      </div>
+      <details class="workout-rest" id="preset-rest-panel" hidden>
+          <summary>Rest timer</summary>
+          <div class="fitness-nav">
+            <button type="button" id="preset-rest-15">15 s</button><button type="button" id="preset-rest-30">30 s</button>
+            <button type="button" id="preset-rest-60">60 s</button><button type="button" id="preset-rest-90">90 s</button>
+          </div>
+          <div id="preset-rest-active" class="fitness-nav" hidden>
+            <output id="preset-rest-clock" aria-label="Rest time remaining"></output>
+            <button type="button" id="preset-rest-extend">Extend by 15 s</button><button type="button" id="preset-rest-cancel">Skip rest</button>
+          </div>
+          <p id="preset-rest-status" role="status"></p>
+        </details>
       <button id="undo-preset" type="button" hidden>Undo log</button>
-      <button class="primary start" type="button" data-stretch>Back to routines</button>
+      <button class="primary start" id="preset-return" type="button" data-stretch>Back to routines</button>
     </section>
   </main>
   <section id="startup-error" hidden aria-labelledby="startup-title">
@@ -389,14 +427,21 @@
     </div>
     <div class="exercise-variants"><button id="exercise-easier" type="button" hidden>Easier version</button><button id="exercise-harder" type="button" hidden>Harder version</button></div>
     <p id="exercise-last" hidden></p>
-    <div id="exercise-note-area">
+    <details id="exercise-note-area"><summary>Setup note</summary>
       <label>Personal setup note<textarea id="exercise-note" maxlength="500" rows="2"></textarea></label>
       <button id="exercise-note-save" type="button">Save setup note</button>
-    </div>
+      <button id="exercise-note-remove" type="button" hidden>Remove setup note</button>
+    </details>
     <p id="exercise-note-display" hidden></p>
     <div id="custom-exercise-actions" class="fitness-nav" hidden><button id="edit-exercise" type="button">Edit exercise</button><button id="archive-exercise" type="button">Archive exercise</button></div>
     <label id="exercise-swap-label" hidden>Swap for this session<select id="exercise-swap"></select></label>
     <form id="exercise-form">
+      <div id="exercise-timing" hidden>
+        <p id="exercise-side-phase" role="status" hidden></p>
+        <output id="exercise-clock" class="clock" aria-label="Time remaining"></output>
+        <button type="button" class="primary" id="exercise-timer-toggle">Start timer</button>
+        <button type="button" id="exercise-timer-finish" hidden>Finish timer</button>
+      </div>
       <div class="fitness-fields">
         <label id="exercise-side-label" hidden>Sides<select id="exercise-side"><option value="Both">Both sides</option><option value="Left">Left only</option><option value="Right">Right only</option></select></label>
         <label id="exercise-reps-label">Reps per set<input id="exercise-reps" type="number" min="1" max="1000" inputmode="numeric"></label>
@@ -404,11 +449,24 @@
         <label id="exercise-weight-label"><span id="exercise-weight-caption">Weight (kg)</span><input id="exercise-weight" type="number" min="0" max="1000" step="any" inputmode="decimal" placeholder="Optional"></label>
         <label id="exercise-seconds-label"><span id="exercise-seconds-caption">Seconds</span><input id="exercise-seconds" type="number" min="1" max="3600" value="30" inputmode="numeric"></label>
       </div>
-      <div id="exercise-timing" hidden>
-        <p id="exercise-side-phase" role="status" hidden></p>
-        <output id="exercise-clock" class="clock" aria-label="Time remaining"></output>
-        <button type="button" id="exercise-timer-toggle">Start timer</button>
+      <div id="exercise-set-controls" hidden>
+        <p id="exercise-set-plan"></p>
+        <ol id="exercise-completed-sets"></ol>
+        <button type="button" id="exercise-complete-set">Complete set</button>
+        <button type="button" id="exercise-copy-set" hidden>Add another set</button>
       </div>
+      <details class="workout-rest" id="exercise-rest-panel" hidden>
+          <summary>Rest timer</summary>
+          <div class="fitness-nav">
+            <button type="button" id="exercise-rest-15">15 s</button><button type="button" id="exercise-rest-30">30 s</button>
+            <button type="button" id="exercise-rest-60">60 s</button><button type="button" id="exercise-rest-90">90 s</button>
+          </div>
+          <div id="exercise-rest-active" class="fitness-nav" hidden>
+            <output id="exercise-rest-clock" aria-label="Rest time remaining"></output>
+            <button type="button" id="exercise-rest-extend">Extend by 15 s</button><button type="button" id="exercise-rest-cancel">Skip rest</button>
+          </div>
+          <p id="exercise-rest-status" role="status"></p>
+        </details>
       <div class="fitness-nav">
         <button type="submit" class="primary" id="exercise-save">Log exercise</button>
         <button type="button" id="exercise-skip" hidden>Skip</button>
@@ -498,7 +556,7 @@
     <p>Move is a free personal movement journal, exercise guide and progress tracker. It has no ads or registration. Your records stay in this browser. Export a backup before clearing site data or changing devices.</p>
     <p>Routine files include movement names, structure and required custom definitions. Full backups contain your personal records and preferences. Use History to delete activity and weight entries. Clearing browser storage removes local records.</p>
     <p>To install, open Move in your mobile browser and choose Install app or Add to Home Screen from its menu. On iPhone, use Safari's Share menu and Add to Home Screen.</p>
-    <p id="app-version">Version 16.1 &middot; Release 16.1</p>
+    <p id="app-version">Version 16.2 &middot; Release 16.2</p>
     <button id="check-update" type="button">Check for updates</button>
     <button id="apply-update" type="button" hidden>Apply update</button>
     <p id="update-status" role="status"></p>

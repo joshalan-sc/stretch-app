@@ -99,7 +99,7 @@ export function readBackup(value) {
     if (!text(entry?.id, 80) || typeof entry.date !== 'string' || !Number.isFinite(Date.parse(entry.date))) {
       throw new Error('The backup contains an invalid activity entry.');
     }
-    const { id, date, movement, sets, reps, seconds, kg, day, note, side, time, inactive, distance, routineName, activityLabel } = entry;
+    const { id, date, movement, sets, reps, seconds, kg, day, note, side, time, inactive, distance, routineName, activityLabel, setResults, round, presetRounds } = entry;
     if (Object.hasOwn(activityLabels, movement)
         && (seconds === undefined || number(seconds, 1, 86400))
         && (day === undefined || isDay(day)) && (note === undefined || text(note, 160))
@@ -110,9 +110,16 @@ export function readBackup(value) {
         ...(day === undefined ? {} : { day }), ...(time === undefined ? {} : { time }), ...(note === undefined ? {} : { note }),
         ...(distance === undefined ? {} : { distance }), ...(activityLabel === undefined ? {} : { activityLabel }) };
     }
-    if (Object.hasOwn(presetTypes, movement) && number(seconds, 1, 86400)
+    if (Object.hasOwn(presetTypes, movement) && number(seconds, 1, Number.MAX_SAFE_INTEGER)
+        && (presetRounds === undefined || (Array.isArray(presetRounds) && presetRounds.length > 0
+          && presetRounds.every(holds => Array.isArray(holds) && holds.length <= 200
+            && holds.every(hold => hold && knownIds.has(hold.movement) && number(hold.seconds, 1, 3600)
+              && (hold.side === undefined || ['Left', 'Right'].includes(hold.side))))
+          && presetRounds.flat().reduce((sum, hold) => sum + hold.seconds, 0) === seconds))
         && (routineName === undefined || text(routineName, 80))) {
-      return { id, date, movement, seconds, ...(routineName === undefined ? {} : { routineName }) };
+      return { id, date, movement, seconds, ...(routineName === undefined ? {} : { routineName }),
+        ...(presetRounds === undefined ? {} : { presetRounds: presetRounds.map(holds => holds.map(({ movement, seconds, side }) =>
+          ({ movement, seconds, ...(side ? { side } : {}) }))) }) };
     }
     if (movement === 'bodyweight' && number(kg, .1, 1000)
         && (day === undefined || isDay(day)) && (time === undefined || (typeof time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)))
@@ -121,13 +128,32 @@ export function readBackup(value) {
       return { id, date, movement, kg, day: day ?? localDay(timestamp), time: time ?? localTime(timestamp),
         ...(inactive ? { inactive: true } : {}) };
     }
+    if (knownIds.has(movement) && (setResults !== undefined || round !== undefined)) {
+      if (round !== undefined && (!Number.isSafeInteger(round) || round < 1)) throw new Error('Invalid workout round.');
+      if (setResults !== undefined) {
+        const timed = Array.isArray(setResults) && setResults[0]?.seconds !== undefined;
+        if (!Array.isArray(setResults) || !setResults.length || setResults.length > 100
+            || !setResults.every(set => set && (timed
+              ? Number.isInteger(set.seconds) && number(set.seconds, 1, 7200) && set.reps === undefined
+              : Number.isInteger(set.reps) && number(set.reps, 1, 1000) && set.seconds === undefined)
+              && (set.kg === undefined || number(set.kg, 0, 1000))
+              && (set.side === undefined || (timed && ['Both', 'Left', 'Right'].includes(set.side))))) {
+          throw new Error('Invalid exercise set results.');
+        }
+        return { id, date, movement, ...(round === undefined ? {} : { round }),
+          setResults: setResults.map(({ reps, seconds, kg, side }) => ({
+            ...(reps === undefined ? { seconds } : { reps }), ...(kg === undefined ? {} : { kg }), ...(side ? { side } : {}),
+          })) };
+      }
+    }
+    const roundInfo = round === undefined ? {} : { round };
     if (knownIds.has(movement) && number(seconds, 1, 86400)
         && (kg === undefined || number(kg, 0, 1000)) && (side === undefined || ['Both', 'Left', 'Right'].includes(side))) {
-      return { id, date, movement, seconds, kg, ...(side === undefined ? {} : { side }) };
+      return { id, date, movement, seconds, kg, ...roundInfo, ...(side === undefined ? {} : { side }) };
     }
     if (knownIds.has(movement) && Number.isInteger(sets) && number(sets, 1, 100)
         && Number.isInteger(reps) && number(reps, 1, 1000)
-        && (kg === undefined || number(kg, 0, 1000))) return { id, date, movement, sets, reps, kg };
+        && (kg === undefined || number(kg, 0, 1000))) return { id, date, movement, sets, reps, kg, ...roundInfo };
     throw new Error('The backup contains an invalid activity entry.');
   });
   const routines = value.routines.map(routine => {
@@ -135,6 +161,7 @@ export function readBackup(value) {
         || routine.items.length < 1 || routine.items.length > 100 || !routine.items.every(id => knownIds.has(id))) {
       throw new Error('The backup contains an invalid routine.');
     }
+    if (routine.intensity !== undefined && !['Low', 'Moderate', 'High'].includes(routine.intensity)) throw new Error('Invalid routine intensity.');
     if (routine.type !== undefined && !['stretch', 'strength'].includes(routine.type)) throw new Error('Invalid routine type.');
     if (routine.plan !== undefined && (!Array.isArray(routine.plan) || routine.plan.length !== routine.items.length
       || !routine.plan.every(step => step && typeof step === 'object'
@@ -144,7 +171,7 @@ export function readBackup(value) {
         && (step.side === undefined || ['Both', 'Left', 'Right'].includes(step.side))))) {
       throw new Error('Invalid routine timing or set count.');
     }
-    return { id: routine.id, name: routine.name, items: routine.items.slice(), ...(routine.type ? { type: routine.type } : {}),
+    return { id: routine.id, name: routine.name, items: routine.items.slice(), ...(routine.intensity ? { intensity: routine.intensity } : {}), ...(routine.type ? { type: routine.type } : {}),
       ...(routine.plan ? { plan: routine.plan.map(({ seconds, sets, reps, side }) => ({ ...(seconds === undefined ? {} : { seconds }),
         ...(sets === undefined ? {} : { sets }), ...(reps === undefined ? {} : { reps }), ...(side === undefined ? {} : { side }) })) } : {}) };
   });
@@ -178,7 +205,7 @@ export function readBackup(value) {
   if (workouts !== undefined && (!Array.isArray(workouts) || !workouts.every(workout =>
     text(workout?.id, 80) && typeof workout.date === 'string' && Number.isFinite(Date.parse(workout.date))
     && Number.isSafeInteger(workout.seconds) && workout.seconds >= 0 && Array.isArray(workout.items)
-    && workout.items.length > 0 && workout.items.length <= 100
+    && workout.items.length > 0 && (workout.name === undefined || text(workout.name, 80))
     && workout.items.every(id => entryIds.has(id)))
     || new Set(workouts.map(workout => workout.id)).size !== workouts.length
     || new Set(workouts.flatMap(workout => workout.items)).size !== workouts.reduce((count, workout) => count + workout.items.length, 0))) {
@@ -198,7 +225,7 @@ export function readBackup(value) {
         || new Set(draftEntries.map(entry => entry.id)).size !== draftEntries.length) throw new Error('Invalid unfinished workout.');
     freestyleDraft = { id: draft.id, startedAt: draft.startedAt, entries: draftEntries };
   }
-  return { version: 1, ...(workouts === undefined ? {} : { workouts: workouts.map(({ id, date, seconds, items }) => ({ id, date, seconds, items: items.slice() })) }),
+  return { version: 1, ...(workouts === undefined ? {} : { workouts: workouts.map(({ id, date, seconds, items, name }) => ({ id, date, seconds, items: items.slice(), ...(name ? { name } : {}) })) }),
     ...(freestyleDraft ? { freestyleDraft } : {}),
     ...(favourites === undefined ? {} : { favourites: [...new Set(favourites)] }),
     ...(value.customExercises === undefined ? {} : { customExercises: customExercises.map(({ id, name, area, equipment, mode, type, weighted, cue, archived, difficulty }) => ({ id, name, area, equipment, mode, type, weighted, cue, ...(difficulty ? { difficulty } : {}), ...(archived ? { archived } : {}) })) }),

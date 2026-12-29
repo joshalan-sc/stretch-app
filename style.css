@@ -160,7 +160,7 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
   width: min(30rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); padding: 1.2rem;
   border: 1px solid var(--line); border-radius: 1rem; background: var(--card); color: var(--ink);
 }
-.exercise-card::backdrop { background: #081329a6; }
+dialog::backdrop { background: rgb(0 0 0 / 55%); }
 .exercise-card h2 { margin: .35rem 0; }
 .exercise-diagrams { display: grid; justify-items: center; align-items: start; margin-top: .5rem; }
 .exercise-diagrams.paired { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: .35rem; }
@@ -195,7 +195,6 @@ select {
   text-align: center;
   box-shadow: 0 1rem 3rem #08132938;
 }
-#stretch-card::backdrop, #options-card::backdrop { background: #081329a6; }
 #stretch-title, #options-title { margin: 0; font-size: 1.5rem; }
 #options-card { text-align: left; }
 #options-title { margin-bottom: 1rem; }
@@ -331,3 +330,30 @@ button.primary, .fitness-nav [aria-pressed="true"], #main-nav button[aria-curren
 .filter-disclosure { margin-block: .6rem; border-block-end: 1px solid var(--command-rule); }
 .filter-disclosure > summary { cursor: pointer; min-height: 2.75rem; padding: .65rem .25rem; font-weight: 650; }
 #routine-search { display: block; width: 100%; min-height: 2.75rem; padding: .5rem .65rem; margin-top: .3rem; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: .35rem; font: inherit; }
+
+/* Routine summaries and controls for active workouts. */
+.routine-group { color: var(--muted); font-size: .95rem; font-weight: 650; margin: 1.15rem 0 .25rem; }
+#presets, #my-routines, #unified-routines { display: grid; gap: 0; }
+#stretch .preset {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .3rem .6rem;
+  padding: .8rem .35rem;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+#stretch .preset .routine-meta { grid-row: 2; font-size: .82rem; color: var(--muted); text-align: left; }
+#stretch .preset > :last-child { grid-column: 2; grid-row: 1 / span 2; color: var(--muted); }
+#exercise-card #exercise-timing { margin: .55rem 0; text-align: center; }
+#exercise-card #exercise-form > .fitness-nav { background: var(--paper); }
+#exercise-card #exercise-position, #exercise-card #exercise-set-plan { color: var(--muted); font-size: .85rem; }
+#exercise-set-plan:empty, .workout-rest p:empty { display: none; }
+#exercise-completed-sets { margin: .45rem 0; padding-inline-start: 1.5rem; }
+#exercise-completed-sets li { padding-block: .2rem; }
+#exercise-completed-sets button { margin-inline-start: .35rem; padding-inline: .5rem; }
+#exercise-note-area summary, .workout-rest summary { cursor: pointer; padding: .55rem .1rem; }
+.workout-rest { margin: .7rem 0; border-block: 1px solid var(--line); }
+.workout-rest .fitness-nav { margin-block: .4rem; }
+.workout-rest output { font-size: 1.35rem; font-weight: 650; color: var(--accent); font-variant-numeric: tabular-nums; align-self: center; }
+body:has(#finished:not([hidden]) #preset-round-actions:not([hidden])) > header,
+body:has(#fitness:not([hidden]) #fitness-complete:not([hidden]) #routine-round-actions:not([hidden])) > header { display: none; }

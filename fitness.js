@@ -17,15 +17,26 @@ const tagsOf = item => [...new Set([...(item.tags ?? []), ...item.area.split(/\s
   ...equipmentTags(item), item.difficulty ?? 'Unspecified',
   item.position === 'seated' ? 'Seated' : item.position === 'standing' || (!item.position && !item.floor && !exercisePoses[item.id]?.[0]?.[1].floor) ? 'Standing' : 'Floor',
   item.mode === 'reps' ? 'Repetitions' : categoryOf(item) === 'aerobics' ? 'Timed movement' : 'Timed hold'])];
+const cardioSequence = ['march', 'stepTouch', 'heelKicks', 'shadowBox', 'skaterStep', 'stepJack'];
 const presetWorkouts = [
-  ['morning-mobility', 'Morning mobility', ['stretch-anklePumps', 'stretch-headTurn', 'stretch-reach', 'stretch-upwardSalute']],
-  ['bodyweight-full', 'Bodyweight full body', ['squat', 'pushup', 'bridge', 'stretch-frontPlank']],
-  ['dumbbell-full', 'Dumbbell full body', ['goblet', 'row', 'floorPress', 'carry']],
-  ['band-strength', 'Band strength', ['bandRow', 'bandPullApart', 'bandCurl']],
-  ['low-impact', 'Low-impact aerobics', ['march', 'stepTouch', 'heelKicks', 'shadowBox', 'skaterStep', 'stepJack']],
-  ['standing-movement', 'Standing movement', ['march', 'chairStand', 'wallPushup', 'singleBalance', 'stretch-calf']],
-  ['mixed-full', 'Mixed full body', ['stepJack', 'pushup', 'squat', 'stretch-frontPlank', 'stretch-calf']],
-].map(([id, name, items]) => ({ id: 'built-in-' + id, name, items, builtin: true }));
+  ['morning-mobility', 'Morning mobility', 'Low', ['stretch-anklePumps', 'stretch-headTurn', 'stretch-reach', 'stretch-upwardSalute']],
+  ['bodyweight-full', 'Bodyweight full body', 'Moderate', ['squat', 'pushup', 'bridge', 'stretch-frontPlank']],
+  ['dumbbell-full', 'Dumbbell full body', 'Moderate', ['goblet', 'row', 'floorPress', 'carry']],
+  ['band-strength', 'Band strength', 'Moderate', ['bandRow', 'bandPullApart', 'bandCurl']],
+  ['low-impact', 'Low-impact aerobics', 'Low', [...cardioSequence, ...cardioSequence], 45],
+  ['standing-movement', 'Standing movement', 'Low', ['march', 'chairStand', 'wallPushup', 'singleBalance', 'stretch-calf']],
+  ['mixed-full', 'Mixed full body', 'Moderate', ['stepJack', 'pushup', 'squat', 'stretch-frontPlank', 'stretch-calf']],
+  ['gentle-movement', 'Gentle movement', 'Low', ['march', 'stepTouch', 'heelKicks', 'shadowBox', 'march'], 55],
+  ['cardio-blast', 'Cardio blast', 'High', ['march', 'highKnees', 'stepJack', 'skaterStep', 'highKnees', 'march'], 45],
+  ['full-cardio', 'Full-body cardio', 'Moderate', [...cardioSequence, ...cardioSequence.slice().reverse()], 45],
+  ['conditioning', 'Bodyweight conditioning', 'Moderate', Array.from({ length: 4 }, () =>
+    ['squat', 'pushup', 'bridge', 'stretch-frontPlank', 'march']).flat(), 40],
+  ['mixed-circuit', 'Strength and cardio circuit', 'High', Array.from({ length: 4 }, () =>
+    ['highKnees', 'squat', 'stepJack', 'pushup', 'skaterStep']).flat(), 40],
+].map(([id, name, intensity, items, seconds]) => ({
+  id: 'built-in-' + id, name, intensity, items, builtin: true,
+  ...(seconds === undefined ? {} : { plan: items.map(() => ({ seconds })) }),
+}));
 const isStretch = id => movementById.get(id)?.type === 'stretch';
 const routineType = routine => routine.type ?? (routine.items.every(isStretch) ? 'stretch' : 'strength');
 const stretchCatalog = Object.fromEntries(movements.filter(movement => isStretch(movement.id))
@@ -44,6 +55,19 @@ const dateText = value => new Date(value).toLocaleString(locale, { dateStyle: 'm
 const displayDay = (day, options = { dateStyle: 'medium' }) => new Date(day + 'T12:00:00').toLocaleDateString(locale, options);
 const weightText = kg => kg.toLocaleString(locale, { maximumFractionDigits: 3 }) + ' kg';
 const minutesText = seconds => (seconds / 60).toLocaleString(locale, { maximumFractionDigits: 1 }) + ' min';
+const entrySeconds = entry => entry.setResults?.[0]?.seconds !== undefined
+  ? entry.setResults.reduce((total, set) => total + set.seconds, 0) : entry.seconds;
+const entryReps = entry => entry.setResults?.[0]?.reps !== undefined
+  ? entry.setResults.reduce((total, set) => total + set.reps, 0) : entry.sets * entry.reps;
+const entryWeight = entry => entry.setResults
+  ? entry.setResults.reduce((max, set) => set.kg === undefined ? max : Math.max(max ?? 0, set.kg), undefined) : entry.kg;
+const setDescription = set => [set.seconds === undefined ? set.reps + ' ' + t('reps') : durationText(set.seconds),
+  set.kg === undefined ? '' : weightText(set.kg), set.side === 'Both' ? t('Both sides') : t(set.side)].filter(Boolean).join(' · ');
+const resultDescription = entry => entry.setResults
+  ? entry.setResults.map((set, index) => t('Set') + ' ' + (index + 1) + ': ' + setDescription(set)).join(' · ')
+  : [entry.seconds ? durationText(entry.seconds) : entry.reps
+    ? entry.sets + ' ' + t(entry.sets === 1 ? 'set' : 'sets') + ' × ' + entry.reps + ' ' + t('reps') : '',
+  entry.side === 'Both' ? t('Both sides') : t(entry.side), entry.kg === undefined ? '' : weightText(entry.kg)].filter(Boolean).join(' · ');
 const compareWeights = (a, b) => (b.day + b.time).localeCompare(a.day + a.time) || Date.parse(b.date) - Date.parse(a.date);
 
 function button(label, action) {
@@ -78,6 +102,13 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
   let pickedRoutine;
   let active;
   let run;
+  let completedSets = [];
+  let editingSet;
+  let recordedSeconds;
+  let recordedSide;
+  let rest;
+  let restArea;
+  let lastRestSecond;
   const freestyleKey = 'move-freestyle-v1';
   let freestyle;
   let freestyleEdit;
@@ -178,14 +209,25 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     const title = document.createElement('strong');
     title.textContent = entry.activityLabel ?? entry.routineName ?? activityName(entry.movement);
     const detail = document.createElement('p');
-    const result = entry.seconds ? durationText(entry.seconds) : entry.reps ? entry.sets + ' × ' + entry.reps + ' ' + t('reps') : '';
     const date = showDate ? (entry.day ? [displayDay(entry.day), entry.time].filter(Boolean).join(' · ') : dateText(entry.date)) : '';
-    const side = entry.side === 'Both' ? t('Both sides') : t(entry.side);
-    detail.textContent = [date, result, entry.distance === undefined ? '' : entry.distance.toLocaleString(locale) + ' km',
-      side, entry.kg === undefined ? '' : weightText(entry.kg), entry.note,
+    detail.textContent = [date, entry.round ? t('Round') + ' ' + entry.round : '', resultDescription(entry),
+      entry.distance === undefined ? '' : entry.distance.toLocaleString(locale) + ' km', entry.note,
       entry.inactive ? t('Duplicate saved for review') : ''].filter(Boolean).join(' · ');
     row.append(title);
     if (detail.textContent) row.append(detail);
+    if (entry.presetRounds) {
+      const rounds = document.createElement('details');
+      const heading = document.createElement('summary');
+      heading.textContent = t('Stretch time');
+      const list = document.createElement('ol');
+      list.append(...entry.presetRounds.map(holds => {
+        const part = document.createElement('li');
+        part.textContent = holds.map(hold => activityName(hold.movement) + ' · ' + setDescription(hold)).join(' / ') || t('No exercises were logged this time.');
+        return part;
+      }));
+      rounds.append(heading, list);
+      row.append(rounds);
+    }
     if (isActivity(entry)) {
       const actions = document.createElement('div');
       actions.className = 'fitness-nav';
@@ -202,7 +244,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
   function durationEntries(entries, includesDay) {
     const workouts = data.workouts ?? [];
     const exerciseIds = new Set(workouts.flatMap(workout => workout.items));
-    return [...entries.filter(entry => !exerciseIds.has(entry.id)),
+    return [...entries.filter(entry => !exerciseIds.has(entry.id)).map(entry => ({ ...entry, seconds: entrySeconds(entry) })),
       ...workouts.filter(workout => includesDay(entryDay(workout)))];
   }
 
@@ -308,7 +350,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       if (!entries.length) return [];
       const group = document.createElement('details');
       const heading = document.createElement('summary');
-      heading.textContent = t('Freestyle workout') + ' · ' + dateText(workout.date) + ' · ' + durationText(workout.seconds);
+      heading.textContent = (workout.name ?? t('Freestyle workout')) + ' · ' + dateText(workout.date) + ' · ' + durationText(workout.seconds);
       const list = document.createElement('ul');
       list.className = 'fitness-list';
       const indexed = new Map(entries.map(entry => [entry.id, entry]));
@@ -340,10 +382,10 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     }
     else {
       const bodyWeight = choice === 'bodyweight';
-      renderProgress(bodyWeight ? 'Body weight' : movementById.get(choice)?.equipment.startsWith('Dumbbells') ? 'Weight per dumbbell' : 'Weight', measurementPoints(entries, entry => entry.kg),
+      renderProgress(bodyWeight ? 'Body weight' : movementById.get(choice)?.equipment.startsWith('Dumbbells') ? 'Weight per dumbbell' : 'Weight', measurementPoints(entries, entryWeight),
         'kg', { trend: true, zoom: bodyWeight });
-      renderProgress('Total reps', measurementPoints(entries, entry => entry.sets * entry.reps), 'reps');
-      renderProgress('Time per entry', measurementPoints(entries, entry => entry.seconds / 60), 'min');
+      renderProgress('Total reps', measurementPoints(entries, entryReps), 'reps');
+      renderProgress('Time per entry', measurementPoints(entries, entry => entrySeconds(entry) / 60), 'min');
       if (entries.some(entry => entry.distance !== undefined)) {
         renderProgress(choice === 'cycling' ? 'Distance per ride' : choice === 'walk' ? 'Distance per walk' : 'Distance per entry', measurementPoints(entries, entry => entry.distance), 'km');
       }
@@ -507,7 +549,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
           row.append(sides);
         }
       }
-      if (!editingPreset && movementById.get(item.id).mode === 'reps') {
+      if (!editingPreset) {
         const label = document.createElement('label');
         label.textContent = t('Planned sets');
         const sets = document.createElement('input');
@@ -519,6 +561,8 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
         sets.addEventListener('input', () => { item.sets = Number(sets.value); });
         label.append(sets);
         row.append(label);
+      }
+      if (!editingPreset && movementById.get(item.id).mode === 'reps') {
         const repsLabel = document.createElement('label');
         repsLabel.textContent = t('Planned repetitions');
         const reps = document.createElement('input');
@@ -570,6 +614,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     editorType = type;
     editingPreset = preset;
     clearDraft();
+    byId('custom-intensity-label').hidden = Boolean(preset);
     byId('routine-editor-title').textContent = t(preset ? 'Edit stretch preset' : 'Build a routine');
     byId('custom-clear').textContent = t(preset ? 'Restore draft' : 'Clear draft');
     byId('editor-saved-title').hidden = Boolean(preset);
@@ -590,23 +635,23 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     const item = movementById.get(id);
     const plan = routine.plan?.[index];
     return seconds + (item.mode === 'seconds'
-      ? holdSteps(plan?.seconds ?? 30, item.side ? plan?.side ?? 'Both' : '', true).reduce((sum, step) => sum + step.seconds, 0)
+      ? (plan?.sets ?? 1) * holdSteps(plan?.seconds ?? 30, item.side ? plan?.side ?? 'Both' : '', true).reduce((sum, step) => sum + step.seconds, 0)
       : (plan?.sets ?? 1) * ((plan?.reps ?? 10) * 3 + 15));
   }, 0);
 
   function renderRoutines() {
-    function routineRow(routine, showEstimate = false) {
+    function routineRow(routine) {
       const row = button('', () => previewRoutine(routine));
       row.className = 'preset';
       const title = document.createElement('strong');
       title.textContent = routine.builtin ? t(routine.name) : routine.name;
       const duration = document.createElement('span');
-      if (showEstimate) duration.textContent = '≈ ' + durationText(estimatedSeconds(routine));
-      else if (routineType(routine) === 'stretch') {
-        const seconds = routine.items.flatMap((id, index) => holdSteps(routine.plan?.[index]?.seconds ?? 30, movementById.get(id).side ? routine.plan?.[index]?.side ?? 'Both' : '', true))
-          .reduce((total, step) => total + step.seconds, 0);
-        duration.textContent = '≈ ' + (seconds / 60).toLocaleString(locale, { maximumFractionDigits: 1 }) + ' min';
-      }
+      const categories = [...new Set(routine.items.map(id => categoryOf(movementById.get(id))))];
+      const category = categories.length > 1 ? 'Mixed' : categories[0];
+      duration.className = 'routine-meta';
+      duration.textContent = ['≈ ' + durationText(estimatedSeconds(routine)),
+        routine.items.length + ' ' + t(routine.items.length === 1 ? 'exercise' : 'exercises'),
+        t(category[0].toUpperCase() + category.slice(1)), routine.intensity ? t(routine.intensity) : ''].filter(Boolean).join(' · ');
       const arrow = document.createElement('span');
       arrow.textContent = t('→');
       arrow.setAttribute('aria-hidden', 'true');
@@ -638,13 +683,17 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
         && (!max || estimatedSeconds(routine) <= max)
         && (!search || (routine.builtin ? t(routine.name) : routine.name).toLocaleLowerCase().includes(search));
     });
-    byId('unified-routines').replaceChildren(...matchingUnified.map(routine => routineRow(routine, true)));
+    const personal = matchingUnified.filter(routine => !routine.builtin);
+    byId('my-routines-title').hidden = !personal.length;
+    byId('my-routines').replaceChildren(...personal.map(routineRow));
+    byId('unified-routines').replaceChildren(...matchingUnified.filter(routine => routine.builtin).map(routineRow));
     const stretchPresets = routines.map(routine => {
       const preset = data.presets?.[routine.minutes];
       return preset ? { ...buildRoutine({ ...preset, minutes: routine.minutes }, stretchCatalog), edited: true, defaultName: preset.defaultName } : routine;
     }).filter(routine => (!category || category === 'stretch') && (!equipment || equipment === 'Bodyweight')
       && (!difficulty || difficulty === 'Beginner') && (!max || routine.steps.reduce((total, step) => total + step.seconds, 0) <= max)
       && (!search || (routine.edited && !routine.defaultName ? routine.name : t(routine.name)).toLocaleLowerCase().includes(search)));
+    byId('preloaded-routines-title').hidden = !stretchPresets.length && !matchingUnified.some(routine => routine.builtin);
     renderPresets(stretchPresets);
     byId('routine-empty').hidden = Boolean(stretchPresets.length || matchingUnified.length);
   }
@@ -664,7 +713,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       const movement = movementById.get(id);
       const plan = routine.plan?.[index];
       const detail = movement.mode === 'seconds'
-        ? (plan?.seconds ?? 30) + ' ' + t(movement.side ? 'sec per side' : 'sec')
+        ? ((plan?.sets ?? 1) > 1 ? plan.sets + ' ' + t('sets') + ' × ' : '') + (plan?.seconds ?? 30) + ' ' + t(movement.side ? 'sec per side' : 'sec')
         : (plan?.sets ?? 1) + ' ' + t((plan?.sets ?? 1) === 1 ? 'set' : 'sets');
       item.textContent = movementName(movement) + ' | ' + detail;
       return item;
@@ -712,7 +761,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     } finally { input.value = ''; }
   };
   byId('saved-routine-start').onclick = () => {
-    run = { routine: pickedRoutine, index: 0, startedAt: Date.now(), logged: [] };
+    run = { id: crypto.randomUUID(), routine: pickedRoutine, index: 0, round: 1, skipped: 0, startedAt: Date.now(), logged: [] };
     openMovement(pickedRoutine.items[0]);
   };
   byId('saved-routine-edit').onclick = () => {
@@ -721,6 +770,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     editId = routine.builtin ? undefined : routine.id;
     draft = routine.items.map((id, index) => ({ id, ...routine.plan?.[index] }));
     byId('custom-name').value = routine.builtin ? t(routine.name) : routine.name;
+    byId('custom-intensity').value = routine.intensity ?? '';
     openFitness('custom');
     renderDraft();
     byId('custom-name').focus();
@@ -744,13 +794,17 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     phases = undefined;
     lastPhase = undefined;
     lastSecond = undefined;
+    stopRest();
     byId('exercise-form').reset();
+    recordedSeconds = recordedSide = undefined;
+    editingSet = undefined;
     const timed = active.mode === 'seconds';
     const planned = run?.routine.plan?.[run.index];
     field('seconds').value = planned?.seconds ?? 30;
     field('sets').value = planned?.sets ?? 1;
     field('reps').value = planned?.reps ?? '';
     const previous = freestyleCard ? freestyle?.entries[freestyleEdit] : undefined;
+    completedSets = previous?.movement === id ? (previous.setResults ?? []).map(set => ({ ...set })) : [];
     if (previous?.movement === id) {
       field('sets').value = previous.sets ?? 1;
       field('reps').value = previous.reps ?? '';
@@ -775,6 +829,8 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     }
     const note = data.setupNotes?.[id] ?? '';
     field('note').value = note;
+    field('note-area').open = Boolean(note);
+    field('note-remove').hidden = !note;
     field('note-area').hidden = Boolean(run || freestyleCard);
     field('note-display').textContent = note;
     field('note-display').hidden = !(run || freestyleCard) || !note;
@@ -787,15 +843,14 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     const last = data.entries.filter(entry => entry.movement === id).sort((a, b) => Date.parse(b.date) - Date.parse(a.date))[0];
     field('last').hidden = !last;
     if (last) {
-      const measure = last.seconds ? durationText(last.seconds) : last.sets + ' × ' + last.reps + ' ' + t('reps');
-      field('last').textContent = [t('Last logged'), measure, last.kg === undefined ? '' : weightText(last.kg)].filter(Boolean).join(' · ');
+      field('last').textContent = t('Last logged') + ' · ' + resultDescription(last);
     }
     field('position').textContent = run
-      ? t('Exercise') + ' ' + (run.index + 1) + t(' of ') + run.routine.items.length
+      ? t('Round') + ' ' + run.round + ' · ' + t('Exercise') + ' ' + (run.index + 1) + t(' of ') + run.routine.items.length
       : freestyleCard && freestyle ? t('Exercise') + ' ' + ((freestyleEdit ?? freestyle.entries.length) + 1)
       : active.id.startsWith('custom-') ? active.equipment : tagsLabel(active.equipment);
     field('reps-label').hidden = timed;
-    field('sets-label').hidden = timed;
+    field('sets-label').hidden = timed || Boolean(run || freestyleCard);
     field('reps').required = !timed;
     field('sets').required = !timed;
     field('seconds-label').hidden = !timed;
@@ -812,6 +867,12 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     field('skip').hidden = !run;
     field('close').textContent = t(run ? 'End routine' : 'Close');
     field('save').textContent = t(run ? 'Log & continue' : 'Log exercise');
+    field('save').classList.toggle('primary', !timed && !(run || freestyleCard));
+    byId('exercise-rest-panel').hidden = !(run || freestyleCard);
+    byId('exercise-rest-panel').open = false;
+    field('set-controls').hidden = !(run || freestyleCard);
+    field('set-plan').textContent = run ? t('Planned sets') + ': ' + (planned?.sets ?? 1) : '';
+    renderSets();
     field('status').textContent = '';
     paintHold();
     if (!card.open) card.showModal();
@@ -833,47 +894,105 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     });
   }
 
-  function showRoutineSummary(completedRun) {
-    const skipped = completedRun.routine.items.length - completedRun.logged.length;
-    const seconds = Math.max(0, Math.floor((Date.now() - completedRun.startedAt) / 1000));
+  function showRoutineSummary(completedRun, saved = false) {
+    const { skipped, logged, routine, round } = completedRun;
+    const count = logged.length;
+    const seconds = completedRun.elapsed ?? Math.max(0, Math.floor((Date.now() - completedRun.startedAt) / 1000));
     status.textContent = '';
-    byId('routine-summary-name').textContent = completedRun.routine.name;
-    byId('routine-summary-message').textContent = t(completedRun.logged.length
-      ? 'Well done! Your exercises have been saved.' : 'No exercises were logged this time.');
+    byId('routine-summary-name').textContent = routine.builtin ? t(routine.name) : routine.name;
+    byId('routine-summary-message').textContent = t(!count ? 'No exercises were logged this time.'
+      : saved ? 'Well done! Your exercises have been saved.' : 'Review your workout.');
     byId('routine-summary-time').textContent = durationText(seconds);
-    const count = completedRun.logged.length;
     byId('routine-summary-count').textContent = count + ' ' + t(count === 1 ? 'movement logged' : 'movements logged')
-      + (skipped ? ' · ' + skipped + ' ' + t('skipped') : '');
+      + (skipped ? ' · ' + skipped + ' ' + t('skipped') : '') + (round > 1 ? ' · ' + round + ' ' + t('rounds') : '');
+    byId('routine-summary-heading').textContent = t(saved ? 'Exercises logged' : 'Exercises completed');
     byId('routine-summary-heading').hidden = !count;
-    byId('routine-summary-items').replaceChildren(...completedRun.logged.map(entry => {
-      const row = document.createElement('li');
-      const title = document.createElement('strong');
-      title.textContent = movementName(movementById.get(entry.movement));
-      const detail = document.createElement('p');
-      const measure = entry.seconds !== undefined
-        ? durationText(entry.seconds)
-        : entry.sets + ' ' + t(entry.sets === 1 ? 'set' : 'sets') + ' × ' + entry.reps + ' ' + t('reps');
-      detail.textContent = [measure, entry.side === 'Both' ? t('Both sides') : t(entry.side),
-        entry.kg === undefined ? '' : weightText(entry.kg)].filter(Boolean).join(' · ');
-      row.append(title, detail);
-      return row;
-    }));
-    openFitness('complete', t(skipped ? 'Routine finished' : 'Routine complete'));
+    byId('routine-summary-items').replaceChildren(...logged.map(entry => activityRow(entry, false)));
+    const review = !saved && run === completedRun;
+    byId('routine-round-actions').hidden = !review;
+    byId('round-rest-panel').hidden = !review;
+    byId('round-rest-panel').open = false;
+    byId('routine-summary-done').hidden = review;
+    openFitness('complete', t(review ? 'Round finished' : skipped ? 'Routine finished' : 'Routine complete'));
   }
 
-  function advance() {
-    if (!card.open) return;
-    if (run && ++run.index < run.routine.items.length) {
-      openMovement(run.routine.items[run.index]);
-      return;
-    }
-    const completedRun = run;
-    run = undefined;
+  function reviewRound() {
+    stopRest();
+    hold = undefined;
+    run.awaiting = true;
     card.close();
-    if (completedRun) showRoutineSummary(completedRun);
+    showRoutineSummary(run);
   }
 
+  function advance(skipped = false) {
+    if (!card.open) return;
+    if (!run) { card.close(); return; }
+    if (skipped) run.skipped++;
+    if (++run.index < run.routine.items.length) openMovement(run.routine.items[run.index]);
+    else reviewRound();
+  }
+
+  byId('routine-repeat').onclick = () => {
+    if (!run?.awaiting) return;
+    stopRest();
+    run.awaiting = false;
+    run.round++;
+    run.index = 0;
+    openMovement(run.routine.items[0]);
+  };
+  byId('routine-finish').onclick = () => {
+    if (!run?.awaiting) return;
+    stopRest();
+    const completed = run;
+    completed.elapsed = Math.max(0, Math.floor((Date.now() - completed.startedAt) / 1000));
+    if (completed.logged.length) {
+      const { id, elapsed: seconds, logged, routine } = completed;
+      const workout = { id, date: new Date().toISOString(), seconds, items: logged.map(entry => entry.id),
+        name: routine.builtin ? t(routine.name) : routine.name };
+      if (!persist(current => current.workouts?.some(item => item.id === id) ? current : ({
+        ...current, entries: [...current.entries, ...logged], workouts: [...(current.workouts ?? []), workout],
+      }), 'Workout saved.')) return;
+    }
+    run = undefined;
+    showRoutineSummary(completed, true);
+  };
   byId('routine-summary-done').onclick = () => show('home', 'home-title');
+
+  function stopRest(complete = false) {
+    if (!restArea) return;
+    byId(restArea + '-active').hidden = true;
+    byId(restArea + '-status').textContent = complete ? t('Rest complete') : '';
+    rest = undefined;
+    restArea = undefined;
+    if (complete) playChime(true);
+  }
+
+  function paintRest() {
+    if (!rest) return;
+    const seconds = rest.read().seconds;
+    if (!seconds) { stopRest(true); return; }
+    if (seconds !== lastRestSecond) byId(restArea + '-clock').textContent = durationText(seconds);
+    lastRestSecond = seconds;
+  }
+
+  function startRest(area, seconds) {
+    stopRest();
+    unlockAudio();
+    if (hold?.read().running) { hold.pause(); paintHold(); }
+    restArea = area;
+    byId(area + '-status').textContent = '';
+    byId(area + '-active').hidden = false;
+    rest = createTimer([{ seconds }]);
+    lastRestSecond = undefined;
+    rest.resume();
+    paintRest();
+  }
+
+  for (const area of ['exercise-rest', 'round-rest', 'preset-rest']) {
+    for (const seconds of [15, 30, 60, 90]) byId(area + '-' + seconds).onclick = () => startRest(area, seconds);
+    byId(area + '-cancel').onclick = () => stopRest();
+    byId(area + '-extend').onclick = () => { if (restArea === area) startRest(area, (rest.read().seconds || 0) + 15); };
+  }
 
   function paintHold(tick = false) {
     const state = hold?.read();
@@ -893,13 +1012,21 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     if (field('side-phase').textContent !== phase) field('side-phase').textContent = phase;
     field('skip').hidden = !run && !(freestyleCard && step?.kind === 'change');
     field('skip').textContent = t(step?.kind === 'change' ? 'Skip preparation' : 'Skip');
+    if (done && recordedSeconds === undefined) recordedSeconds = phases.reduce((total, phase) => total + (phase.kind === 'hold' ? phase.seconds : 0), 0);
+    field('timer-finish').hidden = !hold || done;
+    field('complete-set').disabled = Boolean(hold && !done) || (completedSets.length >= 100 && editingSet === undefined);
     const countdown = durationText(seconds);
     if (field('clock').textContent !== countdown) field('clock').textContent = countdown;
     field('timer-toggle').textContent = t(done ? 'Start again' : state?.running ? 'Pause' : hold ? 'Resume' : 'Start timer');
     field('seconds').disabled = Boolean(hold && !done);
     field('side').disabled = field('seconds').disabled;
-    field('swap').disabled = Boolean(hold && !done);
+    field('swap').disabled = completedSets.length > 0 || Boolean(hold && !done);
     field('save').disabled = Boolean(hold && !done);
+    field('copy-set').disabled = Boolean(hold && !done);
+    const readyToRecord = recordedSeconds !== undefined && !field('set-controls').hidden;
+    field('timer-toggle').classList.toggle('primary', !readyToRecord);
+    field('complete-set').classList.toggle('primary', active.mode === 'reps' || readyToRecord);
+    if (readyToRecord && !hold) field('clock').textContent = durationText(recordedSeconds);
   }
 
   function paintRide() {
@@ -1044,8 +1171,12 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
 
   function createWorkoutRoutine(entries) {
     prepareEditor('strength');
-    draft = entries.map(entry => ({ id: entry.movement, sets: entry.sets, reps: entry.reps, side: entry.side,
-      seconds: entry.side === 'Both' ? entry.seconds / 2 : entry.seconds }));
+    const firstRound = entries.filter(entry => !entry.round || entry.round === 1);
+    draft = (firstRound.length ? firstRound : entries).slice(0, 100).map(entry => {
+      const first = entry.setResults?.[0] ?? entry;
+      return { id: entry.movement, sets: entry.setResults?.length ?? entry.sets, reps: first.reps, side: first.side,
+        seconds: first.seconds === undefined ? undefined : Math.max(1, Math.floor(first.seconds / (first.side === 'Both' ? 2 : 1))) };
+    });
     byId('custom-name').value = t('Freestyle workout');
     openFitness('custom');
     renderDraft();
@@ -1181,26 +1312,105 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       }
       return;
     }
-    const routine = { id: editId ?? crypto.randomUUID(), name, type: editorType, items: draft.map(item => item.id),
+    const intensity = byId('custom-intensity').value;
+    const routine = { ...(intensity ? { intensity } : {}), id: editId ?? crypto.randomUUID(), name, type: editorType, items: draft.map(item => item.id),
       plan: draft.map(item => movementById.get(item.id).mode === 'seconds'
-        ? { seconds: item.seconds ?? 30, ...(item.side ? { side: item.side } : {}) }
+        ? { seconds: item.seconds ?? 30, ...(item.sets > 1 ? { sets: item.sets } : {}), ...(item.side ? { side: item.side } : {}) }
         : { sets: item.sets ?? 1, ...(item.reps === undefined ? {} : { reps: item.reps }) }) };
     if (persist(current => ({ ...current, routines: [...current.routines.filter(item => item.id !== routine.id), routine] }), 'Routine saved.')) {
       clearDraft();
       openStretch();
     }
   };
+  function readSet() {
+    const timed = active.mode === 'seconds';
+    const value = Number(field(timed ? 'seconds' : 'reps').value);
+    if (!Number.isInteger(value) || value < 1 || value > (timed ? 3600 : 1000)) return undefined;
+    const set = timed ? { seconds: value } : { reps: value };
+    if (active.side && timed) {
+      set.side = field('side').value;
+      if (set.side === 'Both') set.seconds *= 2;
+      if (recordedSide) set.side = recordedSide;
+    }
+    if (timed && recordedSeconds !== undefined) set.seconds = recordedSeconds;
+    if (!field('weight-label').hidden && field('weight').value !== '') {
+      set.kg = Number(field('weight').value);
+      if (!Number.isFinite(set.kg) || set.kg < 0 || set.kg > 1000) return undefined;
+    }
+    return set;
+  }
+
+  function renderSets() {
+    field('completed-sets').replaceChildren(...completedSets.map((set, index) => {
+      const row = document.createElement('li');
+      const detail = document.createElement('span');
+      detail.textContent = setDescription(set);
+      row.append(detail, button('Edit', () => {
+        editingSet = index;
+        hold = undefined;
+        recordedSeconds = recordedSide = undefined;
+        field('reps').value = set.reps ?? '';
+        if (set.seconds !== undefined) field('seconds').value = Math.max(1, Math.floor(set.seconds / (set.side === 'Both' ? 2 : 1)));
+        recordedSeconds = set.seconds;
+        if (set.side) field('side').value = set.side;
+        field('weight').value = set.kg ?? '';
+        renderSets();
+        paintHold();
+        field(active.mode === 'seconds' ? 'seconds' : 'reps').focus();
+      }), button('Remove', () => {
+        completedSets.splice(index, 1);
+        editingSet = undefined;
+        renderSets();
+        paintHold();
+      }));
+      return row;
+    }));
+    field('complete-set').textContent = t(editingSet === undefined ? 'Complete set' : 'Save set changes');
+    field('copy-set').hidden = !completedSets.length || editingSet !== undefined || completedSets.length >= 100;
+    field('reps').required = active.mode === 'reps' && !completedSets.length;
+    field('save').textContent = t(completedSets.length ? (run ? 'Finish exercise & continue' : 'Finish exercise')
+      : active.mode === 'seconds' ? (run ? 'Log duration & continue' : 'Log duration') : run ? 'Log & continue' : 'Log exercise');
+  }
+
+  function completeSet() {
+    if (field('complete-set').disabled) return false;
+    const set = readSet();
+    if (!set) { field('status').textContent = t('Enter valid exercise measurements.'); return false; }
+    stopRest();
+    if (editingSet === undefined) completedSets.push(set);
+    else completedSets[editingSet] = set;
+    editingSet = undefined;
+    recordedSeconds = recordedSide = undefined;
+    hold = undefined;
+    field('status').textContent = t('Set saved');
+    renderSets();
+    paintHold();
+    return true;
+  }
+
+  field('complete-set').onclick = completeSet;
+  field('copy-set').onclick = () => {
+    const last = completedSets.at(-1);
+    if (!last) return;
+    field('reps').value = last.reps ?? '';
+    if (last.seconds !== undefined) field('seconds').value = Math.max(1, Math.floor(last.seconds / (last.side === 'Both' ? 2 : 1)));
+    if (last.side) field('side').value = last.side;
+    field('weight').value = last.kg ?? '';
+    recordedSeconds = recordedSide = undefined;
+    hold = undefined;
+    paintHold();
+    field(active.mode === 'seconds' ? 'timer-toggle' : 'reps').focus();
+  };
+
   byId('exercise-form').onsubmit = event => {
     event.preventDefault();
-    if (!card.open) return;
-    const details = active.mode === 'seconds'
-      ? { seconds: Number(field('seconds').value) }
-      : { sets: Number(field('sets').value), reps: Number(field('reps').value) };
-    if (active.side) {
-      details.side = field('side').value;
-      if (details.side === 'Both') details.seconds *= 2;
-    }
-    if (!field('weight-label').hidden && field('weight').value !== '') details.kg = Number(field('weight').value);
+    if (!card.open || field('save').disabled) return;
+    if (editingSet !== undefined && !completeSet()) return;
+    const set = completedSets.length ? undefined : readSet();
+    if (!completedSets.length && !set) { field('status').textContent = t('Enter valid exercise measurements.'); return; }
+    const details = completedSets.length ? { setResults: completedSets.slice() }
+      : set.seconds !== undefined ? set : { ...set, sets: Number(field('sets').value) };
+    stopRest();
     if (freestyleCard && freestyle) {
       const previous = freestyle.entries[freestyleEdit];
       const entry = { id: previous?.id ?? crypto.randomUUID(), date: previous?.date ?? new Date().toISOString(), movement: active.id, ...details };
@@ -1217,33 +1427,45 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       openFitness('freestyle');
       return;
     }
-    if (log(active.id, details)) {
-      run?.logged.push({ movement: active.id, ...details });
+    if (run) {
+      run.logged.push({ id: crypto.randomUUID(), date: new Date().toISOString(), movement: active.id, round: run.round, ...details });
       advance();
-    } else field('status').textContent = status.textContent;
+    } else if (log(active.id, details)) advance();
+    else field('status').textContent = status.textContent;
   };
   field('skip').onclick = () => {
     const state = hold?.read();
     if (state && phases[state.index]?.kind === 'change') {
       hold.skip();
       paintHold();
-    } else advance();
+    } else if (completedSets.length) byId('exercise-form').onsubmit({ preventDefault() {} });
+    else advance(true);
   };
-  field('close').onclick = () => card.close();
+  field('close').onclick = () => {
+    if (run && (run.logged.length || completedSets.length)) {
+      if (!window.confirm(t('End this round and review your completed exercises?'))) return;
+      if (completedSets.length) run.logged.push({ id: crypto.randomUUID(), date: new Date().toISOString(),
+        movement: active.id, round: run.round, setResults: completedSets.slice() });
+      run.skipped += run.routine.items.length - run.index - Number(completedSets.length > 0);
+      reviewRound();
+    } else card.close();
+  };
   card.addEventListener('cancel', event => { if (run || hold?.read().running) event.preventDefault(); });
   card.addEventListener('close', () => {
     if (card.open) return;
+    stopRest();
     hold = undefined;
-    run = undefined;
+    if (!run?.awaiting) run = undefined;
     freestyleCard = false;
     freestyleEdit = undefined;
   });
   field('seconds').oninput = () => {
     hold = undefined;
+    recordedSeconds = recordedSide = undefined;
     paintHold();
   };
-  field('swap').onchange = () => openMovement(field('swap').value);
-  field('side').onchange = () => { hold = undefined; paintHold(); paintMovement(); };
+  field('swap').onchange = () => { if (!completedSets.length) openMovement(field('swap').value); };
+  field('side').onchange = () => { hold = undefined; recordedSeconds = recordedSide = undefined; paintHold(); paintMovement(); };
   field('timer-toggle').onclick = () => {
     if (!field('seconds').checkValidity() && !field('seconds').disabled) {
       field('seconds').reportValidity();
@@ -1252,8 +1474,10 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     const state = hold?.read();
     if (state?.running) hold.pause();
     else {
+      stopRest();
       unlockAudio();
       if (!hold || state.index === phases.length) {
+        recordedSeconds = recordedSide = undefined;
         phases = holdSteps(Number(field('seconds').value), active.side ? field('side').value : '', Boolean(run || freestyleCard));
         hold = createTimer(phases);
         lastPhase = undefined;
@@ -1262,6 +1486,21 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     }
     paintHold();
   };
+  field('timer-finish').onclick = () => {
+    const state = hold?.read();
+    if (!state || !phases[state.index]) return;
+    const elapsed = phases.slice(0, state.index).reduce((total, phase) => total + (phase.kind === 'hold' ? phase.seconds : 0), 0);
+    const step = phases[state.index];
+    recordedSeconds = elapsed + (step.kind === 'hold' ? step.seconds - state.seconds : 0) || undefined;
+    if (field('side').value === 'Both' && !phases.slice(0, state.index + 1).some(phase => phase.kind === 'hold' && phase.side === 'Right'
+      && (phase !== step || step.seconds > state.seconds))) recordedSide = 'Left';
+    hold = undefined;
+    paintHold();
+    if (recordedSeconds) {
+      field('clock').textContent = durationText(recordedSeconds);
+      field('status').textContent = t('Timer finished');
+    }
+  };
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && hold?.read().running) { hold.pause(); paintHold(); }
   });
@@ -1269,6 +1508,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     if (hold?.read().running) { hold.pause(); paintHold(); }
   });
   setInterval(() => {
+    if (!document.hidden) paintRest();
     if (card.open && hold && lastSecond !== 0 && !document.hidden) paintHold(true);
     if (rideStart !== undefined && rideFrame === undefined) paintRide();
     if (freestyle && fitnessPanel === 'freestyle' && !document.hidden) byId('freestyle-time').textContent = durationText(freestyleSeconds());
@@ -1330,8 +1570,12 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     }, 'Setup note saved.');
   }
 
+  field('note-remove').onclick = () => { field('note').value = ''; field('note-save').onclick(); };
   field('note-save').onclick = () => {
-    if (saveSetupNote(active.id, field('note').value)) field('status').textContent = t('Setup note saved.');
+    if (saveSetupNote(active.id, field('note').value)) {
+      field('note-remove').hidden = !field('note').value.trim();
+      field('status').textContent = t('Setup note saved.');
+    }
   };
 
   function openCustomExercise(item) {
@@ -1467,7 +1711,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       byId('backup-status').textContent = '';
     },
     canReload() {
-      return !freestyle && !card.open && !byId('activity-card').open && !byId('weight-card').open && !byId('steps-card').open
+      return !run && !freestyle && !card.open && !byId('activity-card').open && !byId('weight-card').open && !byId('steps-card').open
         && !byId('custom-exercise-card').open && !draft.length && !byId('custom-name').value.trim() && rideStart === undefined && !rideElapsed;
     },
     exportPreset(preset) {
@@ -1485,10 +1729,12 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       prepareEditor('stretch', preset);
       openFitness('custom');
     },
-    logPreset(id, minutes, seconds, routineName) {
-      undoId = seconds > 0 && log('preset-' + minutes, { seconds, routineName }, id) ? id : undefined;
+    stopRest,
+    logPreset(id, minutes, seconds, routineName, presetRounds) {
+      undoId = seconds > 0 && log('preset-' + minutes, { seconds, routineName, presetRounds }, id) ? id : undefined;
       byId('undo-preset').hidden = !undoId;
       byId('preset-log-status').textContent = undoId ? t('Logged to Today.') : seconds > 0 ? status.textContent : '';
+      return Boolean(undoId) || !seconds;
     },
   };
 }
