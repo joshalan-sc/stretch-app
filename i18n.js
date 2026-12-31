@@ -3,6 +3,15 @@ import { exercises, guidedFrench } from './exercises.js';
 import { stretches } from './library.js';
 
 const french = {
+  'Back to library': 'Retour à la bibliothèque', 'Add a personal reminder': 'Ajoutez un rappel personnel',
+  'Remove set': 'Supprimer la série', 'Delete routine': 'Supprimer la routine',
+  'Suggested routine': 'Routine suggérée', 'Start suggested routine': 'Démarrer la routine suggérée',
+  'Browse routines': 'Parcourir les routines', 'Create routine': 'Créer une routine',
+  'No routines available': 'Aucune routine disponible', 'active min left': 'min actives restantes',
+  'Daily goal reached': 'Objectif quotidien atteint', Rest: 'Repos', Previous: 'Précédent', Next: 'Suivant',
+  'Move is up to date.': 'Move est à jour.', 'Preparing the update…': 'Préparation de la mise à jour…',
+  'The update could not be installed. Your current version is still available.': 'La mise à jour n’a pas pu être installée. Votre version actuelle reste disponible.',
+
   'My routines': 'Mes routines', 'Preloaded routines': 'Routines intégrées',
   Intensity: 'Intensité', Low: 'Faible', Moderate: 'Modérée', High: 'Élevée',
   exercise: 'exercice', exercises: 'exercices', Set: 'Série', Round: 'Tour', rounds: 'tours',
@@ -183,7 +192,7 @@ const french = {
   entry: 'entrée', entries: 'entrées', set: 'série', sets: 'séries',
   'If the language changed, reopen Move to apply it.': 'Si la langue a changé, rouvrez Move pour l’appliquer.',
   'Restore profile and preferences from this backup? Your current profile and preferences will be replaced.': 'Restaurer le profil et les préférences de cette sauvegarde ? Vos préférences et votre profil actuels seront remplacés.',
-  'Version 16.2 · Release 16.2': 'Version 16.2 · Édition 16.2',
+  'Version 17.1 · Release 17.1': 'Version 17.1 · Édition 17.1',
   Menu: 'Menu', Filters: 'Filtres', 'Custom exercises': 'Exercices personnalisés', 'Start a routine': 'Démarrer une routine', 'Create a routine': 'Créer une routine',
   'My progress': 'Mes progrès', 'Routine browser': 'Bibliothèque de routines',
   'Activity log': 'Journal d’activité', 'Search routines': 'Rechercher des routines',

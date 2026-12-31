@@ -21,6 +21,12 @@ export function createTimer(steps, now = () => performance.now()) {
       remaining = Math.max(0, remaining - Math.max(0, at - started));
       started = null;
     },
+    restartAt(step) {
+      if (!steps[step]) return;
+      index = step;
+      remaining = steps[index].seconds * 1000;
+      if (started !== null) started = now();
+    },
     skip() {
       if (steps[index]) advance(now());
     },

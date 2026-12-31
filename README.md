@@ -36,6 +36,18 @@ Timed presets start with five seconds to prepare. The preview includes that time
 3. Launch from the home screen. After the first online load, close the app, switch on airplane mode, and reopen it. Start a routine, lock the phone or switch apps, and check that it returns paused. Check that the screen stays on during an active session and the optional chime plays during the final seconds of a hold.
 
 
+## Version 17.1
+
+- Production artwork now lives in assets/illustrations. Publish that directory with the app and leave illustration-prototypes local. The 98 published images are byte-for-byte copies of the approved artwork.
+
+## Version 17.0
+
+- The production interface follows Design B — Soft, including the sliding navigation, daily movement summary, illustrated routine cards and two-column exercise library.
+- The daily suggestion uses a shuffled local cycle of personal and preloaded routines. The suggestion survives a reload, advances on the next local date, and skips unavailable routines. No personal tracking data has been migrated.
+- The 98 approved images are loaded from their original paths and verified in the offline release. The combined gallery contains 65 strength, 20 stretch, 7 aerobic, 4 mobility and 2 balance illustrations. Existing drawings remain available as fallbacks for movements outside the approved inventory.
+- Strength cards offer inline set editing, prior performance, persistent setup notes and an always-visible 30/60-second rest control. Pressing a rest duration again extends it.
+- A manual update check reports whether Move is current, preparing the update, ready to update, or unable to install it.
+
 ## Version 16.2
 
 - The routine browser lists personal routines first. Rows show an estimated duration, movement count, category and optional intensity. New preloaded routines use movements already in the library.
@@ -73,7 +85,7 @@ Illustration review queue. Band pull-apart, resistance band curl and chest press
 - First use offers optional personalisation. Existing preferences and records are retained.
 - The exercise library includes additional resistance bands, barbells, kettlebells, pull-up bars, cable and gym machines. Exercises without drawings have written cues. Create, edit or archive your own movements, and add persistent setup notes to cards. Archived movements remain usable through saved routines and history.
 - Routine files contain a routine's structure, planned sets or holds, and only the required custom exercise definitions. Import creates new local IDs for the routine and its custom definitions. Sharing a preset creates an editable step-by-step stretch routine with its hold durations. Full backups are separate and contain personal information.
-- Release procedure. Update the displayed version in index.html, the version translation in i18n.js and releaseVersion in sw.js together. Add every new runtime file to releaseHashes in sw.js. Run `node release-check.mjs --write` after completing all app changes, then `node release-check.mjs` and `node --test tests.mjs`. The tests serve the release under `/stretch-app/` and check its actual bytes, import graph and navigation. In a real browser, verify a fresh install and an update from the previous release, including a deferred update, preserved records and offline reopening. After deployment approval, upload all 16 runtime files, sw.js and .nojekyll in one commit. Confirm the Pages action succeeds, then check the version in Settings. Keep browser site data intact.
+- Release procedure. Update the displayed version in index.html, the version translation in i18n.js and releaseVersion in sw.js together. Add every new runtime file to releaseHashes in sw.js. Run `node release-check.mjs --write` after completing all app changes, then `node release-check.mjs` and `node --test tests.mjs`. The tests serve the release under `/stretch-app/` and check its actual bytes, import graph and navigation. In a real browser, verify a fresh install and an update from the previous release, including a deferred update, preserved records and offline reopening. After deployment approval, include every path in releaseHashes plus sw.js and .nojekyll in one commit. Keep the assets/illustrations directory structure so the 98 PNG URLs remain valid. Leave illustration-prototypes and the local test and release scripts out of the upload. Confirm the Pages action succeeds, then check the version in Settings. Keep browser site data intact.
 
 ## Installation en français
 

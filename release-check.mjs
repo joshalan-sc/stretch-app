@@ -11,8 +11,15 @@ const updated = {};
 const filenames = new Set(await readdir(root));
 if (!filenames.has('.nojekyll')) throw new Error('Missing .nojekyll for GitHub Pages.');
 for (const path of Object.keys(declared)) {
-  if (!/^\.\/[A-Za-z0-9._-]+$/.test(path) || !filenames.has(path.slice(2))) {
-    throw new Error('Missing or incorrectly capitalised release file: ' + path);
+  const segments = path.slice(2).split('/');
+  let directory = root;
+  if (path.startsWith('./illustration-prototypes/')) throw new Error('Prototype listed in the production release: ' + path);
+  if (!path.startsWith('./') || segments.some(segment => !/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(segment))) {
+    throw new Error('Invalid release path: ' + path);
+  }
+  for (const [index, segment] of segments.entries()) {
+    if (!(await readdir(directory)).includes(segment)) throw new Error('Missing or incorrectly capitalised release file: ' + path);
+    if (index < segments.length - 1) directory = new URL(segment + '/', directory);
   }
   const bytes = await readFile(new URL(path, root));
   updated[path] = createHash('sha256').update(bytes).digest('hex');
@@ -25,6 +32,11 @@ if (!html.includes('Version ' + version + ' &middot; Release ' + version)) {
 // Catch additions to the module graph that are missing from the offline release.
 for (const path of Object.keys(declared).filter(path => /\.(?:js|html)$/.test(path))) {
   const source = await readFile(new URL(path, root), 'utf8');
+  if (path === './illustrations.js') {
+    for (const [, asset] of source.matchAll(/"(\.\/assets\/illustrations\/[^"]+\.png)"/g)) {
+      if (!Object.hasOwn(declared, asset)) throw new Error('Illustration missing from offline release: ' + asset);
+    }
+  }
   for (const [, dependency] of source.matchAll(/(?:from\s+|import(?:\(\s*|\s+)|(?:src|href)=)["'](\.\/[^"']+)["']/g)) {
     if (dependency === './sw.js') continue;
     if (!Object.hasOwn(declared, dependency)) throw new Error(path + ' references unlisted file ' + dependency);

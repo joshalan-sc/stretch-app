@@ -1,3 +1,5 @@
+import { illustration, illustrationPaths, paintIllustration } from './illustrations.js';
+import { rotateSuggestion } from './suggestions.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
@@ -171,7 +173,7 @@ test('worker caches the local app shell and serves a GitHub Pages project path o
   listeners.install({ waitUntil(promise) { task = promise; } });
   await assert.rejects(task, /Release file does not match:.*fitness-data\.js/);
   assert.equal(deleted.length, 1);
-  assert.ok(deleted[0].startsWith('stretch-app:' + scope + ':v16.2:'));
+  assert.ok(deleted[0].startsWith('stretch-app:' + scope + ':v17.1:'));
   deleted.length = 0;
   staleDataModule = false;
   listeners.install({ waitUntil(promise) { task = promise; } });
@@ -322,6 +324,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   let visiblePresets;
   const { initFitness } = runInNewContext(model.replace(/^import .*;$/gm, '').replace('export function', 'function')
     + '\n({ initFitness });', {
+    illustration, illustrationPaths, paintIllustration, rotateSuggestion,
     t, locale, movementName, movementCue, tagsLabel, movements, readBackup, mergeBackup, activityTypes, activityLabels, presetTypes, localDay, localTime, activeWeight, saveWeight, addActivity, makeRoutineShare, importRoutineShare,
     createTimer: steps => createTimer(steps, () => time), exercisePoses, drawPose() {}, holdSteps, sideCue, swapGroups, routines, buildRoutine,
     measurementPoints, timedActivityByDay, drawProgressChart(canvas, points, options) { plotted.push({ points, options }); },
@@ -343,7 +346,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   assert.equal(readBackup(JSON.parse(storage.get('stretch-fitness-v1'))).profile.name, 'Sample profile');
   get('browse-fitness').events.click();
   assert.equal(latestScreen, 'fitness');
-  assert.ok(get('exercise-list').children.some(row => /Push-up/.test(row.textContent)));
+  assert.ok(get('exercise-list').children.some(row => /Push-up/.test(row.children.map(child => child.textContent ?? '').join(' ').trim())));
   get('custom-name').value = 'Morning';
   for (const movement of ['pushup', 'stretch-side']) {
     get('custom-movement').value = movement;
@@ -449,7 +452,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   assert.equal(get('today-goal-meter').hidden, true);
   assert.ok(plotted.some(chart => chart.options.trend && chart.points[0].value === 76.2));
   assert.ok(plotted.some(chart => chart.options.daily && Math.abs(chart.points[0].value - (16 + 10 / 60)) < 0.001));
-  get('exercise-list').children.find(row => /^Knee push-up/.test(row.textContent)).events.click();
+  get('exercise-list').children.find(row => /^Knee push-up/.test(row.children.map(child => child.textContent ?? '').join(' ').trim())).events.click();
   assert.match(get('exercise-last').textContent, /2 sets × 10 reps/);
   get('exercise-close').onclick();
   get('quick-activity').onclick();
@@ -481,7 +484,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('undo-preset').onclick();
   assert.equal(updated().entries.some(entry => entry.movement === 'preset-5'), false);
   for (const side of ['Left', 'Right']) {
-    get('exercise-list').children.find(row => /^Knee side plank/.test(row.textContent)).events.click();
+    get('exercise-list').children.find(row => /^Knee side plank/.test(row.children.map(child => child.textContent ?? '').join(' ').trim())).events.click();
     get('exercise-side').value = side;
     get('exercise-side').onchange();
     get('exercise-seconds').value = '10';
@@ -555,7 +558,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('custom-exercise-form').onsubmit(event);
   const custom = updated().customExercises[0];
   assert.ok(custom.id.startsWith('custom-'));
-  get('exercise-list').children.find(row => row.textContent.includes('Sample band move')).events.click();
+  get('exercise-list').children.find(row => row.children.map(child => child.textContent ?? '').join(' ').trim().includes('Sample band move')).events.click();
   assert.equal(get('exercise-diagrams').hidden, true);
   get('exercise-note').value = 'Sample setup';
   get('exercise-note-save').onclick();
@@ -564,7 +567,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('exercise-reps').value = '10';
   get('exercise-form').onsubmit(event);
   assert.ok(updated().entries.some(entry => entry.movement === custom.id));
-  get('exercise-list').children.find(row => row.textContent.includes('Sample band move')).events.click();
+  get('exercise-list').children.find(row => row.children.map(child => child.textContent ?? '').join(' ').trim().includes('Sample band move')).events.click();
   assert.equal(get('exercise-note').value, 'Sample setup');
   get('exercise-note-remove').onclick();
   assert.equal(updated().setupNotes[custom.id], undefined);
@@ -572,11 +575,11 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('custom-exercise-name').value = 'Renamed band move';
   get('custom-exercise-form').onsubmit(event);
   assert.equal(updated().customExercises[0].id, custom.id);
-  get('exercise-list').children.find(row => row.textContent.includes('Renamed band move')).events.click();
+  get('exercise-list').children.find(row => row.children.map(child => child.textContent ?? '').join(' ').trim().includes('Renamed band move')).events.click();
   get('archive-exercise').onclick();
   assert.equal(updated().customExercises[0].archived, true);
   assert.ok(updated().entries.some(entry => entry.movement === custom.id));
-  assert.ok(!get('exercise-list').children.some(row => row.textContent.includes('Renamed band move')));
+  assert.ok(!get('exercise-list').children.some(row => row.children.map(child => child.textContent ?? '').join(' ').trim().includes('Renamed band move')));
   get('stretch-custom').onclick();
   assert.equal(get('fitness-custom').hidden, false);
   get('custom-name').value = 'Evening stretch';
@@ -634,7 +637,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('browse-fitness').events.click();
   get('freestyle-start').onclick();
   get('freestyle-add').onclick();
-  get('exercise-list').children.find(row => /^Push-up /.test(row.textContent)).events.click();
+  get('exercise-list').children.find(row => /^Push-up /.test(row.children.map(child => child.textContent ?? '').join(' ').trim())).events.click();
   get('exercise-sets').value = '2';
   get('exercise-reps').value = '12';
   get('exercise-form').onsubmit(event);
@@ -649,7 +652,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('exercise-reps').value = '14';
   get('exercise-form').onsubmit(event);
   get('freestyle-add').onclick();
-  get('exercise-list').children.find(row => /^Squat /.test(row.textContent)).events.click();
+  get('exercise-list').children.find(row => /^Squat /.test(row.children.map(child => child.textContent ?? '').join(' ').trim())).events.click();
   get('exercise-sets').value = '1';
   get('exercise-reps').value = '15';
   get('exercise-form').onsubmit(event);
@@ -679,7 +682,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   const minutesBeforeWorkout = Number.parseFloat(get('today-minutes').textContent);
   get('freestyle-start').onclick();
   get('freestyle-add').onclick();
-  get('exercise-list').children.find(row => /^Forearm plank /.test(row.textContent)).events.click();
+  get('exercise-list').children.find(row => /^Forearm plank /.test(row.children.map(child => child.textContent ?? '').join(' ').trim())).events.click();
   get('exercise-seconds').value = '20';
   get('exercise-timer-toggle').onclick();
   assert.equal(get('exercise-side-phase').textContent, 'Get ready');
@@ -700,7 +703,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('routine-search').value = 'low-impact';
   get('routine-search').oninput();
   assert.equal(get('unified-routines').children.length, 1);
-  get('unified-routines').children[0].events.click();
+  get('unified-routines').children[0].children[0].events.click();
   get('saved-routine-start').onclick();
   assert.equal(get('exercise-title').textContent, 'March in place');
   assert.equal(get('exercise-side-phase').textContent, 'Get ready');
@@ -744,15 +747,15 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('routine-form').onsubmit(event);
   const template = updated().routines.find(item => item.name === 'Variable-set circuit');
   assert.equal(template.intensity, 'Moderate');
-  get('my-routines').children.find(row => row.children[0].textContent === template.name).events.click();
+  get('my-routines').children.find(row => row.children[0].children[0].textContent === template.name).children[0].events.click();
   get('saved-routine-start').onclick();
   get('exercise-reps').value = '20';
   get('exercise-weight').value = '8';
   get('exercise-complete-set').onclick();
-  get('exercise-rest-15').onclick();
-  get('exercise-rest-extend').onclick();
-  assert.equal(get('exercise-rest-clock').textContent, '0:30');
-  time += 30000;
+  get('exercise-rest-30').onclick();
+  get('exercise-rest-30').onclick();
+  assert.equal(get('exercise-rest-clock').textContent, '1:00');
+  time += 60000;
   tick();
   assert.equal(get('exercise-rest-status').textContent, 'Rest complete');
   get('exercise-copy-set').onclick();
@@ -760,12 +763,12 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('exercise-reps').value = '15';
   get('exercise-weight').value = '10';
   get('exercise-complete-set').onclick();
-  get('exercise-completed-sets').children[0].children[1].events.click();
-  get('exercise-reps').value = '18';
-  get('exercise-complete-set').onclick();
+  const firstSetReps = get('exercise-completed-sets').children[0].children[1];
+  firstSetReps.value = '18';
+  firstSetReps.events.input();
   get('exercise-reps').value = '7';
   get('exercise-complete-set').onclick();
-  get('exercise-completed-sets').children[2].children[2].events.click();
+  get('exercise-completed-sets').children[2].children.at(-1).events.click();
   get('exercise-form').onsubmit(event);
   assert.equal(get('exercise-timer-toggle').textContent, 'Start timer');
   get('exercise-timer-toggle').onclick();
@@ -872,7 +875,7 @@ test('theme, color scheme and chime controls restore and save their preferences'
   const elements = new Map();
   function element() {
     const node = {
-      style: {}, dataset: {}, attributes: {}, handlers: {}, children: [],
+      style: {}, dataset: {}, attributes: {}, handlers: {}, children: [], classList: { toggle() {} },
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },
       focus() {},
@@ -906,7 +909,7 @@ test('theme, color scheme and chime controls restore and save their preferences'
   }
   const app = await readFile(new URL('./app.js', import.meta.url), 'utf8');
   runInNewContext(app.replace(/^import .*;$/gm, ''), {
-    t, locale, movementName, movementCue, translateStatic, languagePreference, routines, areas, stretchesFor, holdSteps, sideCue,
+    illustration, paintIllustration, t, locale, movementName, movementCue, translateStatic, languagePreference, routines, areas, stretchesFor, holdSteps, sideCue,
     initFitness: () => ({ renderToday() {}, redrawCharts() {}, logPreset: (...entry) => completed.push(entry) }),
     createTimer: steps => createTimer(steps, () => time), drawPose() {},
     crypto: { randomUUID: () => String(++sessionId) },
@@ -976,7 +979,7 @@ test('theme, color scheme and chime controls restore and save their preferences'
     tick();
   }
   assert.deepEqual(tones, [.18, .18, .18, .36]);
-  byId('presets').children[0].handlers.click();
+  byId('presets').children[0].children[0].handlers.click();
   byId('start').handlers.click();
   byId('end').handlers.click();
   assert.deepEqual(completed, []);
@@ -996,7 +999,7 @@ test('theme, color scheme and chime controls restore and save their preferences'
   assert.equal(completed[0][4].length, 2);
   assert.equal(byId('finished-time').textContent, '10:10');
   assert.equal(byId('finished-holds').children.length, routines[0].holds.length * 2);
-  byId('presets').children[0].handlers.click();
+  byId('presets').children[0].children[0].handlers.click();
   byId('start').handlers.click();
   byId('skip').handlers.click();
   byId('skip').handlers.click();
@@ -1179,7 +1182,7 @@ test('real ES module graph initializes Move and all main navigation routes', asy
     };
     screen('browse-library', 'fitness', 'fitness-exercises');
     assert.ok(get('exercise-list').children.length);
-    get('exercise-list').children.find(row => row.textContent.startsWith('Push-up')).click();
+    get('exercise-list').children.find(row => row.children.some(child => child.textContent === 'Push-up')).click();
     assert.equal(get('exercise-card').open, true);
     get('exercise-close').click();
     customTab.click();
@@ -1190,7 +1193,7 @@ test('real ES module graph initializes Move and all main navigation routes', asy
     exerciseTab.click();
     screen('nav-home', 'home');
     screen('quick-stretch', 'stretch');
-    get('presets').children[0].click();
+    get('presets').children[0].children[0].click();
     assert.equal(get('preview').hidden, false);
     stretchBack.click();
     assert.equal(get('stretch').hidden, false);
@@ -1240,7 +1243,7 @@ test('real ES module graph initializes Move and all main navigation routes', asy
     get('update-later').click();
     assert.equal(get('update-banner').hidden, true);
     screen('quick-stretch', 'stretch');
-    get('presets').children[0].click();
+    get('presets').children[0].children[0].click();
     get('start').click();
     get('update-now').click();
     assert.equal(updateMessages.length, 0);
@@ -1292,3 +1295,30 @@ test('startup recovery handles a broken module without altering saved records', 
   assert.equal(reloaded, true);
 });
 
+
+test('approved artwork covers every built-in movement without duplicate files', async () => {
+  const inventory = JSON.parse(await readFile(new URL('./illustration-prototypes/strength-65/inventory.json', import.meta.url), 'utf8'));
+  assert.equal(inventory.length, movements.length);
+  assert.deepEqual(Object.keys(illustrationPaths).sort(), movements.map(item => item.id).sort());
+  assert.equal(new Set(Object.values(illustrationPaths)).size, inventory.length);
+  for (const { id, file } of inventory) {
+    const original = new URL('./illustration-prototypes/strength-65/' + file, import.meta.url);
+    const production = new URL(illustrationPaths[id], import.meta.url);
+    assert.equal(production.href, new URL('./assets/illustrations/' + file.split('/').at(-1), import.meta.url).href);
+    assert.deepEqual(await readFile(production), await readFile(original));
+  }
+});
+
+test('suggested routines rotate without repeating, persist by local day and survive catalog edits', () => {
+  const random = () => 0;
+  const ids = ['a', 'b', 'c'];
+  const first = rotateSuggestion(null, ids, '2026-12-29', random);
+  assert.deepEqual(new Set(first.order), new Set(ids));
+  assert.equal(rotateSuggestion(first, [...ids, 'd'], first.day, random), first);
+  const second = rotateSuggestion(first, ids, '2026-12-30', random);
+  const third = rotateSuggestion(second, ids, '2026-12-31', random);
+  assert.equal(new Set([first.current, second.current, third.current]).size, 3);
+  assert.notEqual(rotateSuggestion(third, ids, '2027-01-01', random).current, third.current);
+  assert.equal(rotateSuggestion(second, ['d'], second.day, random).current, 'd');
+  assert.equal(rotateSuggestion(second, [], second.day, random), null);
+});

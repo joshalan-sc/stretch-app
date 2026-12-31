@@ -1,3 +1,4 @@
+import { illustration, paintIllustration } from './illustrations.js';
 import { routines, holdSteps, sideCue } from './routines.js';
 import { createTimer } from './timer.js';
 import { drawPose } from './poses.js';
@@ -124,6 +125,10 @@ if (browserHistory) {
   window.addEventListener('popstate', event => {
     historyPending = false;
     const modal = document.querySelector('dialog[open]');
+    if (menuOpen) {
+      paintMenu(false);
+      return;
+    }
     if (session || presetReview || fitness?.isWorkoutActive?.()) {
       browserHistory.pushState({ moveView: currentView, moveDepth: (event.state?.moveDepth ?? 0) + 1, ...(modal ? { moveDialog: modal.id } : {}) }, '');
       return;
@@ -173,6 +178,7 @@ function show(screen, focusId, navigation = screen, restore = () => show(screen,
     session = undefined;
     releaseWakeLock();
   }
+  if (menuOpen) closeMenuForNavigation();
   if (screen === 'home') fitness?.renderToday();
   for (const id of screens) byId(id).hidden = id !== screen;
   for (const [tab, id] of Object.entries({ home: 'nav-home', library: 'browse-library', history: 'nav-history', progress: 'nav-progress' })) {
@@ -218,6 +224,8 @@ function stretchRow(hold, detail, fromLibrary = false) {
   arrow.textContent = t('→');
   arrow.setAttribute('aria-hidden', 'true');
   button.append(movementName(hold), description, arrow);
+  const picture = illustration(document, 'stretch-' + hold.pose);
+  if (picture) button.append(picture);
   button.addEventListener('click', () => openStretchCard(hold, detail, fromLibrary));
   row.append(button);
   return row;
@@ -263,7 +271,9 @@ function paintLibrarySide(side) {
 }
 
 function paintPose(step, canvas = figure) {
-  drawPose(canvas, step.pose, step.side, step.position !== 'standing');
+  const image = byId(canvas === figure ? 'session-art' : 'stretch-art');
+  canvas.hidden = paintIllustration(image, 'stretch-' + step.pose, movementName(step));
+  if (!canvas.hidden) drawPose(canvas, step.pose, step.side, step.position !== 'standing');
 }
 
 function formatTime(seconds) {
@@ -408,7 +418,8 @@ function render(withChime = false) {
   if (byId('countdown').textContent !== countdown) byId('countdown').textContent = countdown;
   const elapsed = session.elapsed[state.index] + step.seconds - state.seconds;
   byId('progress').value = elapsed / session.total;
-  byId('pause').textContent = t(state.running ? 'Pause' : 'Resume');
+  byId('pause').setAttribute('aria-label', t(state.running ? 'Pause' : 'Resume'));
+  byId('pause-symbol').setAttribute('href', state.running ? '#i-pause' : '#i-play');
 }
 
 function pauseSession(event) {
@@ -457,23 +468,53 @@ function openLibrary() {
   show('library', 'library-title');
 }
 byId('browse-library').addEventListener('click', () => fitness?.openLibrary?.());
-byId('open-menu').onclick = () => byId('menu-dialog').showModal();
-byId('menu-dialog').addEventListener('click', event => {
-  if (event.target === byId('menu-dialog')) byId('menu-dialog').close();
+const menu = byId('menu-dialog');
+let menuOpen = false;
+function paintMenu(open) {
+  menuOpen = open;
+  menu.classList.toggle('open', open);
+  menu.inert = !open;
+  byId('open-menu').setAttribute('aria-expanded', String(open));
+  byId('menu-icon').setAttribute('d', open ? 'M6 6l12 12M18 6 6 18' : 'M3 6h18M3 12h18M3 18h18');
+}
+paintMenu(false);
+byId('open-menu').onclick = () => {
+  if (menuOpen) {
+    if (browserHistory?.state?.moveMenu) goBack();
+    else paintMenu(false);
+    return;
+  }
+  if (browserHistory) {
+    const current = browserHistory.state;
+    browserHistory.pushState({ ...current, moveMenu: true }, '');
+  }
+  paintMenu(true);
+};
+function closeMenuForNavigation() {
+  if (!menuOpen) return;
+  paintMenu(false);
+  if (browserHistory?.state?.moveMenu) {
+    const { moveMenu, ...state } = browserHistory.state;
+    browserHistory.replaceState(state, '');
+  }
+}
+menu.addEventListener('keydown', event => {
+  if (event.key === 'Escape') { byId('open-menu').onclick(); byId('open-menu').focus(); }
 });
 for (const [source, target] of Object.entries({
   'menu-routines': 'quick-stretch', 'menu-activity': 'quick-cardio', 'menu-weight': 'quick-weight',
   'menu-steps': 'open-steps', 'menu-settings': 'options', 'menu-about': 'options', 'home-progress': 'nav-progress',
 })) {
   byId(source).onclick = () => {
-    if (byId('menu-dialog').open) byId('menu-dialog').close();
+    closeMenuForNavigation();
     byId(target).click();
     if (source === 'menu-about') byId('about-move').focus();
   };
 }
-for (const id of ['nav-home', 'browse-library', 'nav-history', 'nav-progress']) {
-  byId(id).addEventListener('click', () => { if (byId('menu-dialog').open) byId('menu-dialog').close(); });
+for (const id of ['nav-home', 'browse-library', 'nav-history', 'nav-progress', 'options']) {
+  byId(id).addEventListener('click', closeMenuForNavigation, true);
 }
+byId('home-library').onclick = () => fitness?.openLibrary?.();
 byId('stretch-library').addEventListener('click', () => fitness?.openLibrary?.());
 byId('hold-duration').addEventListener('change', renderHold);
 byId('hold-side').addEventListener('change', () => { renderHold(); paintLibrarySide(); });
@@ -520,8 +561,28 @@ function renderPresets(presets = routines) {
     arrow.textContent = t('→');
     arrow.setAttribute('aria-hidden', 'true');
     button.append(title, duration, arrow);
+    const picture = illustration(document, 'stretch-' + routine.holds[0]?.pose);
+    if (picture) button.append(picture);
     button.addEventListener('click', () => openPreview(routine));
-    container.append(button);
+    const card = document.createElement('div');
+    card.className = 'soft-routine';
+    const actions = document.createElement('div');
+    actions.className = 'routine-card-actions';
+    for (const [label, icon, action] of [
+      ['Start', 'play', () => startRoutine(routine)],
+      ['Edit routine', 'edit', () => fitness?.editPreset(routine)],
+    ]) {
+      const control = document.createElement('button');
+      control.type = 'button';
+      control.className = 'soft-icon';
+      control.setAttribute('aria-label', t(label));
+      control.title = t(label);
+      control.innerHTML = '<svg aria-hidden="true" class="ui-icon"><use href="#i-' + icon + '"/></svg>';
+      control.addEventListener('click', action);
+      actions.append(control);
+    }
+    card.append(button, actions);
+    container.append(card);
   }
 }
 renderPresets();
@@ -564,6 +625,20 @@ byId('pause').addEventListener('click', () => {
     keepAwake();
   }
 });
+byId('previous').addEventListener('click', () => {
+  if (!session) return;
+  const state = session.timer.read();
+  const index = Math.max(0, state.index % 2 ? state.index - 3 : state.index - 2);
+  if (index === state.index) return;
+  for (const [step, seconds] of session.skippedByStep) {
+    if (step < index) continue;
+    session.skipped -= seconds;
+    session.skippedByStep.delete(step);
+  }
+  session.timer.restartAt(index);
+  session.shown = -1;
+  render();
+});
 byId('skip').addEventListener('click', () => {
   const state = session.timer.read();
   session.skipped += state.seconds;
@@ -585,7 +660,7 @@ setInterval(() => {
 }, 100);
 paintTheme();
 paintSound();
-fitness = initFitness({ show, unlockAudio, playChime, renderPresets, openStretch,
+fitness = initFitness({ show, unlockAudio, playChime, renderPresets, startPreset: startRoutine, openStretch,
   getPreferences(all = false) {
     if (all) return { theme: dark ? 'dark' : 'light', scheme, chime: chime ? 'on' : 'off', language: languagePreference() };
     return Object.fromEntries(['theme', 'scheme', 'chime', 'language'].map(key => [key, readSetting(key)]).filter(([, value]) => value != null));
@@ -653,8 +728,18 @@ if ('serviceWorker' in navigator) {
     if (!registration) { if (manual) message('Update service is unavailable. Try again online.'); return; }
     try {
       await registration.update();
-      if (registration.waiting) ready();
-      else if (manual) message('Checked for updates. An available update will appear here.');
+      if (registration.waiting) { ready(); return; }
+      if (!manual) return;
+      const worker = registration.installing;
+      if (!worker) { message('Move is up to date.'); return; }
+      message('Preparing the update…');
+      const report = () => {
+        if (worker.state === 'installed' && registration.waiting) ready();
+        else if (worker.state === 'redundant') message('The update could not be installed. Your current version is still available.');
+        else if (worker.state === 'activated') message('Move is up to date.');
+      };
+      worker.addEventListener('statechange', report);
+      report();
     } catch { if (manual) message('Could not check for updates. Check your connection.'); }
   };
   byId('check-update').onclick = () => check(true);
