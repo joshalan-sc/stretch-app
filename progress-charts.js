@@ -20,6 +20,18 @@ export function timedActivityByDay(entries, period = 'day') {
   return [...days].sort(([a], [b]) => a - b).map(([time, value]) => ({ time, value }));
 }
 
+// QA-016. Calendar arithmetic avoids treating daylight-saving days as 24 hours.
+export function calendarPeriod(anchor, period, offset = 0) {
+  const start = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate());
+  if (period === 'month') start.setMonth(start.getMonth() + offset, 1);
+  else if (period === 'week') start.setDate(start.getDate() - (start.getDay() + 6) % 7 + offset * 7);
+  else start.setDate(start.getDate() + offset);
+  const end = new Date(start);
+  if (period === 'month') end.setMonth(end.getMonth() + 1);
+  else end.setDate(end.getDate() + (period === 'week' ? 7 : 1));
+  return { start, end };
+}
+
 export function valueScale(points, zoom) {
   let minimum = Infinity;
   let maximum = 0;

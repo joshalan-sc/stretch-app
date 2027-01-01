@@ -21,10 +21,10 @@ export function createTimer(steps, now = () => performance.now()) {
       remaining = Math.max(0, remaining - Math.max(0, at - started));
       started = null;
     },
-    restartAt(step) {
+    restartAt(step, seconds = steps[step]?.seconds) {
       if (!steps[step]) return;
       index = step;
-      remaining = steps[index].seconds * 1000;
+      remaining = Math.min(steps[index].seconds, Math.max(0, seconds)) * 1000;
       if (started !== null) started = now();
     },
     skip() {

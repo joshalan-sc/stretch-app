@@ -497,3 +497,78 @@ button.soft-action { width: 100%; margin-top: 12px; background: var(--wash); bor
 #exercise-note-area textarea { width: 100%; border-radius: 12px; }
 #exercise-variants:has(> button[hidden] + button[hidden]) { display: none; }
 .suggestion .primary, .soft-action, .soft-shelf { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+
+/* Settings and About use the same Soft controls on neutral surfaces. */
+.settings-page { --settings-paper: #fafaf7; --settings-card: #fff; --settings-input: #efefeb; }
+:root[data-theme="dark"] .settings-page { --settings-paper: #1b1b1b; --settings-card: #292929; --settings-input: #383838; }
+#options-card.settings-page {
+  width: min(36rem, calc(100% - 1.5rem)); max-height: calc(100% - 1.5rem);
+  border-radius: 24px; padding: 1rem; background: var(--settings-paper);
+}
+#about.settings-page { background: var(--settings-paper); border-radius: 24px; padding: 1rem; }
+.settings-heading { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: .5rem; margin-bottom: 1rem; }
+#options-card .settings-heading button { width: 44px; }
+.settings-heading :is(h1, #options-title) { margin: 0; text-align: center; font-size: clamp(1.3rem, 5vw, 1.65rem); }
+.settings-section { background: var(--settings-card); border-radius: 19px; padding: .85rem; margin-block: .65rem; }
+.settings-section h3 { display: flex; align-items: center; gap: .55rem; margin: 0 0 .65rem; font-size: 1rem; }
+.settings-section h3 svg { color: var(--accent); }
+.settings-section p { margin: .45rem 0 0; font-size: .88rem; }
+.settings-section [role="status"]:empty { display: none; }
+.settings-actions, .settings-preference { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.settings-preference { justify-content: space-between; margin-bottom: .65rem; }
+.settings-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .3rem .5rem; }
+.settings-row + p + .settings-row { border-top: 1px solid var(--line); margin-top: .65rem; padding-top: .65rem; }
+.settings-row label { grid-column: 1 / -1; margin: 0; font-size: .88rem; }
+#options-card .settings-row :is(input, select) { margin: 0; min-height: 44px; min-width: 0; width: 100%; background: var(--settings-input); border-radius: 12px; }
+#options-card .settings-row button, .settings-actions button:not(.primary), .settings-preference button { background: var(--wash); color: var(--accent); border: 0; border-radius: 24px; }
+#disable-goal { grid-column: 1 / -1; justify-self: start; }
+.appearance-modes { display: grid; grid-template-columns: repeat(2, 1fr); gap: .45rem; }
+.appearance-modes button { display: flex; justify-content: center; align-items: center; gap: .4rem; background: var(--settings-input); }
+.appearance-modes button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--wash); }
+.swatches { display: flex; flex-wrap: wrap; gap: .2rem; margin-top: .25rem; }
+.swatches .swatch { display: grid; place-items: center; padding: 0; width: 44px; min-height: 44px; border: 2px solid transparent; border-radius: 50%; background: transparent; }
+.swatch::before { content: ''; width: 24px; height: 24px; border-radius: 50%; background: var(--swatch); }
+.swatch[aria-pressed="true"] { border-color: var(--accent); }
+.swatch[data-accent="navy"] { --swatch: #5679ae; }
+.swatch[data-accent="plum"] { --swatch: #a873b8; }
+.swatch[data-accent="slate"] { --swatch: #75899b; }
+.swatch[data-accent="red"] { --swatch: #bf5463; }
+.swatch[data-accent="yellow"] { --swatch: #d3a82c; }
+.swatch[data-accent="green"] { --swatch: #448e64; }
+.swatch[data-accent="orange"] { --swatch: #d57f44; }
+.swatch[data-accent="brown"] { --swatch: #a16d52; }
+.swatch[data-accent="lime"] { --swatch: #98c545; }
+.settings-link { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .5rem; text-align: left; width: 100%; border: 0; background: transparent; }
+.settings-link + .settings-link { border-top: 1px solid var(--line); border-radius: 0; }
+.settings-link svg:first-child { color: var(--accent); }
+.settings-version { text-align: center; font-size: .75rem; margin-bottom: 0; }
+@media (max-width: 340px) { .settings-row { grid-template-columns: 1fr; } .settings-row button { justify-self: start; } }
+
+/* QA-010 to QA-015. Shared Soft surfaces for the secondary screens. */
+#fitness-custom .fitness-fields, #fitness-exercises .filter-disclosure,
+#fitness-history > .fitness-fields, #fitness-progress > .fitness-fields,
+#fitness-weight .weight-table-wrap, #workout-history details, .history-chart {
+  background: var(--card); border: 1px solid var(--line); border-radius: 19px;
+  padding: clamp(.65rem, 3vw, 1rem);
+}
+#fitness :is(input:not([type="checkbox"]):not([type="file"]), select), #history-edit-card input {
+  border-radius: 12px; min-height: 44px; max-width: 100%; min-width: 0;
+  background: var(--card);
+}
+#fitness-exercises .filter-disclosure summary { min-height: 44px; }
+#fitness-exercises #exercise-search, #routine-search { width: 100%; }
+#fitness .fitness-fields > * { min-width: 0; }
+#custom-draft > li, #history-edit-sets > li { display: grid; gap: .45rem; }
+#custom-draft .fitness-nav, #history-edit-card .fitness-nav { flex-wrap: wrap; }
+#fitness :is(.preset, .stretch-row):has(img) { grid-template-columns: minmax(0, 1fr) auto; }
+#fitness .preset img { width: 72px; max-width: 100%; height: auto; object-fit: contain; border-radius: 10px; }
+.preview-move img, .stretch-row img { max-width: 25%; height: auto; object-fit: contain; flex: 0 0 auto; }
+#my-routines, #unified-routines, #presets, .soft-routine { min-width: 0; }
+#workout-history summary { cursor: pointer; min-height: 44px; }
+#workout-history summary, #history-list li, #weight-history td { overflow-wrap: anywhere; }
+#weight-history td:last-child { white-space: normal; }
+#progress-period-controls { align-items: end; gap: .45rem; flex-wrap: wrap; }
+#progress-period-label { font-size: .88rem; padding: .35rem 0; }
+#history-edit-card { border-radius: 24px; }
+#workout-recovery, #preset-recovery { margin-block: .6rem; }
+#workout-recovery p[role="status"]:empty, #preset-recovery p[role="status"]:empty { display: none; }

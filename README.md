@@ -36,6 +36,17 @@ Timed presets start with five seconds to prepare. The preview includes that time
 3. Launch from the home screen. After the first online load, close the app, switch on airplane mode, and reopen it. Start a routine, lock the phone or switch apps, and check that it returns paused. Check that the screen stays on during an active session and the optional chime plays during the final seconds of a hold.
 
 
+## Version 17.3
+
+- QA-001, QA-002, QA-005: local workout recovery, pending-set confirmation, previous exercise and partial saves.
+- QA-004: edit exercise results in History and remove incorrect exercise records or grouped workouts.
+- QA-003, QA-006, QA-007, QA-009, QA-018: consolidated routine lists, clearer previews, stable edit identity, recoverable editor drafts and preparation-aware preset filtering.
+- QA-008, QA-010 to QA-017, QA-019: Soft secondary screens, search aliases, explicit unilateral logging and selectable activity periods and exercise metrics.
+
+## Version 17.2
+
+- Settings uses Soft section cards with updates first, separate theme buttons, and accent swatches. About Move is a separate page.
+
 ## Version 17.1
 
 - Production artwork now lives in assets/illustrations. Publish that directory with the app and leave illustration-prototypes local. The 98 published images are byte-for-byte copies of the approved artwork.

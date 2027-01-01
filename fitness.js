@@ -4,7 +4,7 @@ import { movements, readBackup, mergeBackup, activityLabels, presetTypes, localD
 import { createTimer } from './timer.js';
 import { drawPose } from './poses.js';
 import { exercisePoses } from './exercise-poses.js';
-import { drawProgressChart, measurementPoints, timedActivityByDay } from './progress-charts.js';
+import { drawProgressChart, measurementPoints, timedActivityByDay, calendarPeriod } from './progress-charts.js';
 import { holdSteps, sideCue, buildRoutine, routines } from './routines.js';
 import { swapGroups } from './exercises.js';
 import { t, locale, movementName, movementCue, tagsLabel } from './i18n.js';
@@ -20,6 +20,14 @@ const tagsOf = item => [...new Set([...(item.tags ?? []), ...item.area.split(/\s
   item.position === 'seated' ? 'Seated' : item.position === 'standing' || (!item.position && !item.floor && !exercisePoses[item.id]?.[0]?.[1].floor) ? 'Standing' : 'Floor',
   item.mode === 'reps' ? 'Repetitions' : categoryOf(item) === 'aerobics' ? 'Timed movement' : 'Timed hold'])];
 const cardioSequence = ['march', 'stepTouch', 'heelKicks', 'shadowBox', 'skaterStep', 'stepJack'];
+// QA-017 and QA-019. Synonyms and logging sides do not change exercise IDs or artwork.
+const searchAliases = {
+  pushup: ['press-up', 'press up', 'pressups', 'pompe', 'pompes'],
+  overheadPress: ['shoulder press', 'military press', 'développé épaules', 'développé militaire'],
+  barbellPress: ['shoulder press', 'military press', 'développé épaules', 'développé militaire'],
+  situp: ['abdominal crunch', 'ab crunch', 'sit up', 'abdominaux', 'flexion abdominale'],
+};
+const unilateral = new Set(['row', 'bandRow', 'oneCalf', 'carry', 'singleBalance']);
 const presetWorkouts = [
   ['morning-mobility', 'Morning mobility', 'Low', ['stretch-anklePumps', 'stretch-headTurn', 'stretch-reach', 'stretch-upwardSalute']],
   ['bodyweight-full', 'Bodyweight full body', 'Moderate', ['squat', 'pushup', 'bridge', 'stretch-frontPlank']],
@@ -106,13 +114,92 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
   const empty = () => ({ version: 1, entries: [], routines: [], steps: {} });
   let data = empty();
   let readable = true;
+  // QA-003, QA-006, QA-007, QA-009, QA-018.
+  const routineDraftKey = 'move-routine-editor-v1';
+  let savedRoutineDraft;
+  let editorDirty = false;
+  try { savedRoutineDraft = JSON.parse(localStorage.getItem(routineDraftKey) ?? 'null'); } catch { /* Leave invalid local data intact. */ }
   let draft = [];
+  function storeRoutineDraft(value) {
+    try {
+      localStorage.setItem(routineDraftKey, JSON.stringify(value));
+      savedRoutineDraft = value;
+      editorDirty = false;
+      byId('routine-draft-recovery').hidden = !value;
+      return true;
+    } catch { status.textContent = t('Could not save. Check that browser storage is available and try again.'); return false; }
+  }
+  function checkpointRoutine() {
+    editorDirty = true;
+    storeRoutineDraft({ draft, editId, editingPreset, editorType,
+      name: byId('custom-name').value, intensity: byId('custom-intensity').value });
+  }
   let editId;
   let editingPreset;
   let editorType = 'strength';
   let pickedRoutine;
   let active;
+  // QA-001, QA-002, QA-005. Drafts are separate from completed history.
+  const workoutDraftKey = 'move-workout-draft-v1';
+  let workoutDraft;
   let run;
+  let pendingSet = false;
+
+  function recoveryControls() {
+    byId('workout-recovery').hidden = !(workoutDraft || freestyle);
+  }
+
+  function storeWorkoutDraft(next) {
+    try {
+      localStorage.setItem(workoutDraftKey, JSON.stringify(next));
+      workoutDraft = next;
+      recoveryControls();
+      return true;
+    } catch {
+      field('status').textContent = byId('recovery-status').textContent = t('Could not save. Check that browser storage is available and try again.');
+      return false;
+    }
+  }
+
+  function checkpoint(sets = completedSets) {
+    if (workoutDraft && (workoutDraft.run?.id !== run?.id
+      || (!run && (workoutDraft.movement !== active?.id || workoutDraft.freestyleId !== (freestyleCard ? freestyle?.id : undefined))))) {
+      field('status').textContent = t('Resume or finish the existing workout first.');
+      return false;
+    }
+    return storeWorkoutDraft({
+      run, movement: active?.id, sets: sets.map(set => ({ ...set })),
+      freestyleId: freestyleCard ? freestyle?.id : undefined, freestyleEdit,
+      entryId: workoutDraft?.entryId ?? crypto.randomUUID(),
+      elapsed: run ? Math.max(0, Math.floor((Date.now() - run.startedAt) / 1000)) : undefined,
+    });
+  }
+
+  function recoverWorkoutDraft() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(workoutDraftKey) ?? 'null');
+      if (!saved) return;
+      if (data.workouts?.some(workout => workout.id === saved.run?.id || workout.id === saved.freestyleId)
+        || data.entries.some(entry => entry.id === saved.entryId)) return;
+      if (saved.freestyleId && (saved.freestyleId !== freestyle?.id || freestyle.entries.some(entry => entry.id === saved.entryId))) return;
+      if (saved.run && (!saved.run.routine?.items?.length || !saved.run.routine.items.every(id => movementById.has(id)))) return;
+      if (!saved.run && !movementById.has(saved.movement)) return;
+      workoutDraft = saved;
+    } catch { byId('recovery-status').textContent = t('Could not recover the unfinished workout.'); }
+  }
+
+  function resumeWorkoutDraft() {
+    if (!workoutDraft) { if (freestyle) { pickingFreestyle = false; openFitness('freestyle'); } return; }
+    const saved = workoutDraft;
+    run = saved.run;
+    if (run) run.startedAt = Date.now() - (saved.elapsed ?? 0) * 1000;
+    freestyleCard = Boolean(saved.freestyleId);
+    freestyleEdit = saved.freestyleEdit;
+    if (run?.awaiting) { showRoutineSummary(run); return; }
+    openMovement(saved.movement ?? run.routine.items[run.index], saved.sets);
+    field('status').textContent = t('Workout resumed. Restart any interrupted timer.');
+  }
+
   let completedSets = [];
   let recordedSeconds;
   let recordedSide;
@@ -135,6 +222,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     try {
       localStorage.setItem(freestyleKey, JSON.stringify(next ?? null));
       freestyle = next;
+      recoveryControls();
       return true;
     } catch {
       status.textContent = byId('freestyle-status').textContent = t('Could not save. Check that browser storage is available and try again.');
@@ -351,10 +439,11 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       && (!type || type === categoryOf(item))
       && (!tag || tagsOf(item).includes(tag)) && (!secondTag || tagsOf(item).includes(secondTag))
       && (!field('favourites').checked || data.favourites?.includes(item.id))
-      && (!search || [item.name, movementName(item), ...tagsOf(item).map(tagsLabel)].some(value => value.toLocaleLowerCase().includes(search)))
+      && (!search || [item.name, movementName(item), ...tagsOf(item).map(tagsLabel), ...(searchAliases[item.id] ?? [])].some(value => value.toLocaleLowerCase().includes(search)))
       && (!measurement || (measurement === 'weight' ? weighted(item) : item.mode === measurement))
       && (!difficulty || difficulty === (item.difficulty ?? 'Unspecified')))
       .sort((a, b) => movementName(a).localeCompare(movementName(b), locale));
+    field('empty').hidden = matching.length > 0;
     byId('exercise-list').replaceChildren(...matching.map(item => {
       const equipment = item.id.startsWith('custom-') ? item.equipment : tagsLabel(item.equipment);
       const row = button('', () => {
@@ -404,6 +493,95 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     return day => !days || day >= first;
   }
 
+  // QA-004. Update history and its containing workout without changing a routine template.
+  let historyEntry;
+  let historySets;
+  let historyTimed;
+  const historyEditor = byId('history-edit-card');
+
+  function renderHistoryEditor() {
+    byId('history-edit-sets').replaceChildren(...historySets.map((set, index) => {
+      const row = document.createElement('li');
+      const heading = document.createElement('strong');
+      heading.textContent = t('Set') + ' ' + (index + 1);
+      row.append(heading);
+      for (const [key, label, min, max] of [
+        ['reps', 'Repetitions', 1, 1000], ['seconds', 'Seconds', 1, 7200], ['kg', 'Weight (kg)', 0, 1000],
+      ]) {
+        if (key === 'reps' && historyTimed || key === 'seconds' && !historyTimed
+          || key === 'kg' && set.kg === undefined && !(movementById.get(historyEntry.movement)?.weighted
+            ?? movementById.get(historyEntry.movement)?.equipment.startsWith('Dumbbells'))) continue;
+        const caption = document.createElement('label');
+        caption.textContent = t(label);
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.min = min;
+        input.max = max;
+        input.step = key === 'kg' ? 'any' : '1';
+        input.required = key !== 'kg';
+        input.value = set[key] ?? '';
+        input.addEventListener('input', () => { set[key] = input.value === '' ? undefined : Number(input.value); });
+        caption.append(input);
+        row.append(caption);
+      }
+      row.append(routineIcon('Close', 'Remove set', () => {
+        if (historySets.length > 1) { historySets.splice(index, 1); renderHistoryEditor(); }
+      }, true));
+      return row;
+    }));
+    byId('history-add-set').disabled = historySets.length >= 100;
+  }
+
+  function editHistoryEntry(entry) {
+    historyEntry = entry;
+    historySets = entry.setResults?.map(set => ({ ...set })) ?? (entry.seconds !== undefined
+      ? [{ seconds: entry.seconds, kg: entry.kg, side: entry.side }]
+      : Array.from({ length: entry.sets }, () => ({ reps: entry.reps, kg: entry.kg })));
+    historyTimed = historySets[0]?.seconds !== undefined;
+    byId('history-edit-title').textContent = t('Edit recorded exercise') + ' · ' + activityName(entry.movement);
+    byId('history-edit-status').textContent = '';
+    renderHistoryEditor();
+    historyEditor.showModal();
+  }
+
+  byId('history-add-set').onclick = () => {
+    if (historySets.length >= 100) return;
+    historySets.push(historyTimed ? { seconds: '' } : { reps: '' });
+    renderHistoryEditor();
+  };
+  byId('history-edit-close').onclick = () => historyEditor.close();
+  byId('history-edit-form').onsubmit = event => {
+    event.preventDefault();
+    const { id, date, movement, round } = historyEntry;
+    if (persist(current => ({ ...current, entries: current.entries.map(entry => entry.id === id
+      ? { id, date, movement, round, setResults: historySets } : entry) }), 'Workout saved.')) historyEditor.close();
+    else byId('history-edit-status').textContent = status.textContent;
+  };
+
+  function removeHistoryEntries(ids, message) {
+    const removed = new Set(ids);
+    persist(current => ({
+      ...current,
+      entries: current.entries.filter(entry => !removed.has(entry.id)),
+      workouts: (current.workouts ?? []).map(workout => ({ ...workout, items: workout.items.filter(id => !removed.has(id)) }))
+        .filter(workout => workout.items.length),
+    }), message);
+  }
+
+  function exerciseHistoryRow(entry, date) {
+    const row = activityRow(entry, date);
+    if (!movementById.has(entry.movement)) return row;
+    const actions = document.createElement('div');
+    actions.className = 'fitness-nav';
+    actions.append(routineIcon('Edit', 'Edit recorded exercise', () => editHistoryEntry(entry)),
+      routineIcon('Close', 'Delete recorded exercise', () => {
+        if (window.confirm(t('Delete this recorded exercise?'))) removeHistoryEntries([entry.id], 'Exercise record deleted.');
+      }, true));
+    row.append(actions);
+    return row;
+  }
+
+  let periodOffset = 0;
   function renderHistory() {
     const history = filteredEntries('history');
     const workoutItems = new Set((data.workouts ?? []).flatMap(workout => workout.items));
@@ -417,12 +595,14 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       const list = document.createElement('ul');
       list.className = 'fitness-list';
       const indexed = new Map(entries.map(entry => [entry.id, entry]));
-      list.append(...workout.items.filter(id => indexed.has(id)).map(id => activityRow(indexed.get(id), false)));
-      group.append(heading, list, button('Create routine from workout', () => createWorkoutRoutine(
+      list.append(...workout.items.filter(id => indexed.has(id)).map(id => exerciseHistoryRow(indexed.get(id), false)));
+      group.append(heading, list, routineIcon('Close', 'Delete workout', () => {
+        if (window.confirm(t('Delete this completed workout?'))) removeHistoryEntries(workout.items, 'Workout deleted.');
+      }, true), button('Create routine from workout', () => createWorkoutRoutine(
         workout.items.map(id => data.entries.find(entry => entry.id === id)))));
       return [group];
     }) : []));
-    byId('history-list').replaceChildren(...history.filter(entry => !showGroups || !workoutItems.has(entry.id)).map(entry => activityRow(entry, true)));
+    byId('history-list').replaceChildren(...history.filter(entry => !showGroups || !workoutItems.has(entry.id)).map(entry => exerciseHistoryRow(entry, true)));
     const cardio = data.entries.filter(isActivity)
       .sort((a, b) => entryDay(b).localeCompare(entryDay(a)) || Date.parse(b.date) - Date.parse(a.date));
     byId('cardio-log').replaceChildren(...cardio.map(entry => activityRow(entry, true)));
@@ -431,27 +611,64 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     const choice = byId('progress-filter').value;
     progress.replaceChildren();
     charts.length = 0;
-    const duration = choice ? entries : durationEntries(entries, dateRange('progress'));
-    if (!entries.length && !duration.length) progress.textContent = t(data.entries.length ? 'No entries in this date range.' : 'No activity logged yet.');
-    else if (!choice) {
-      renderProgress('Timed activity by day', timedActivityByDay(duration), 'min', { daily: true });
-      renderProgress('Timed activity by week', timedActivityByDay(duration, 'week'), 'min', { daily: true });
-      renderProgress('Timed activity by month', timedActivityByDay(duration, 'month'), 'min', { daily: true });
-      renderProgress('Body weight', measurementPoints(entries.filter(entry => entry.movement === 'bodyweight'), entry => entry.kg),
-        'kg', { trend: true, zoom: true });
-      const help = document.createElement('p');
-      help.textContent = t('Choose an activity under Show to see its individual progress.');
-      progress.append(help);
-    }
-    else {
-      const bodyWeight = choice === 'bodyweight';
-      renderProgress(bodyWeight ? 'Body weight' : movementById.get(choice)?.equipment.startsWith('Dumbbells') ? 'Weight per dumbbell' : 'Weight', measurementPoints(entries, entryWeight),
-        'kg', { trend: true, zoom: bodyWeight });
-      renderProgress('Total reps', measurementPoints(entries, entryReps), 'reps');
-      renderProgress('Time per entry', measurementPoints(entries, entry => entrySeconds(entry) / 60), 'min');
-      if (entries.some(entry => entry.distance !== undefined)) {
-        renderProgress(choice === 'cycling' ? 'Distance per ride' : choice === 'walk' ? 'Distance per walk' : 'Distance per entry', measurementPoints(entries, entry => entry.distance), 'km');
+    const metric = byId('progress-metric');
+    const chosenMetric = metric.value;
+    byId('progress-period-controls').hidden = Boolean(choice);
+    byId('progress-range-label').hidden = !choice;
+    byId('progress-metric-label').hidden = true;
+    byId('progress-best').hidden = true;
+    if (!choice) {
+      const period = byId('progress-period').value || 'day';
+      const { start, end } = calendarPeriod(new Date(), period, periodOffset);
+      const includesDay = day => day >= localDay(start) && day < localDay(end);
+      const points = timedActivityByDay(durationEntries(data.entries.filter(entry => !entry.inactive && includesDay(entryDay(entry))), includesDay));
+      const total = points.reduce((sum, point) => sum + point.value, 0);
+      const last = new Date(end);
+      last.setDate(last.getDate() - 1);
+      const label = displayDay(localDay(start)) + (period === 'day' ? '' : ' – ' + displayDay(localDay(last)));
+      byId('progress-period-label').textContent = label + ' · ' + minutesText(total * 60);
+      byId('progress-next').disabled = periodOffset >= 0;
+      renderProgress('Timed activity', points, 'min', { daily: true });
+      if (!points.length) progress.textContent = t('No activity logged in this period.');
+    } else {
+      const isWeight = choice === 'bodyweight';
+      const weightLabel = isWeight ? 'Body weight' : movementById.get(choice)?.equipment.startsWith('Dumbbells') ? 'Weight per dumbbell' : 'Weight';
+      const groupedIds = new Map((data.workouts ?? []).flatMap(workout => workout.items.map(id => [id, workout])));
+      const sessionCounts = new Map();
+      for (const entry of entries) {
+        const workout = groupedIds.get(entry.id);
+        const id = workout?.id ?? entry.id;
+        const summary = sessionCounts.get(id) ?? { date: workout?.date ?? entry.date };
+        const reps = entryReps(entry);
+        const sets = entry.setResults?.length ?? entry.sets;
+        if (Number.isFinite(reps)) summary.reps = (summary.reps ?? 0) + reps;
+        if (Number.isFinite(sets)) summary.sets = (summary.sets ?? 0) + sets;
+        sessionCounts.set(id, summary);
       }
+      const sessions = [...sessionCounts.values()];
+      const metrics = [
+        [weightLabel, entryWeight, 'kg', { trend: true, zoom: isWeight }],
+        ['Total reps per session', entry => entry.reps, 'reps', {}, sessions],
+        ['Best reps per set', entry => entry.setResults?.[0]?.reps !== undefined ? Math.max(...entry.setResults.map(set => set.reps)) : entry.reps, 'reps'],
+        ['Completed sets per session', entry => entry.sets, 'sets', {}, sessions],
+        ['Time per entry', entry => entrySeconds(entry) / 60, 'min'],
+        [choice === 'cycling' ? 'Distance per ride' : choice === 'walk' ? 'Distance per walk' : 'Distance per entry', entry => entry.distance, 'km'],
+      ].map(([label, measure, unit, options, source = entries]) => ({ label, points: measurementPoints(source, measure), unit, options }))
+        .filter(item => item.points.length);
+      metric.replaceChildren(...metrics.map(item => option(item.label, t(item.label))));
+      const selected = metrics.find(item => item.label === chosenMetric) ?? metrics[0];
+      if (selected) {
+        metric.value = selected.label;
+        byId('progress-metric-label').hidden = metrics.length < 2;
+        renderProgress(selected.label, selected.points, selected.unit, selected.options);
+        if (!isWeight && movementById.has(choice)) {
+          const best = Math.max(...selected.points.map(point => point.value));
+          const weightedReps = selected.unit === 'reps' && metrics.some(item => item.unit === 'kg');
+          byId('progress-best').hidden = false;
+          byId('progress-best').textContent = weightedReps ? t('Repetitions may be recorded at different weights.')
+            : t('Best in this range') + ' · ' + best.toLocaleString(locale, { maximumFractionDigits: 2 }) + ' ' + t(selected.unit);
+        }
+      } else progress.textContent = t('No entries in this date range.');
     }
     const summary = new Map();
     for (const entry of entries.filter(isActivity)) {
@@ -648,7 +865,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       const down = button('Move down', () => move(1));
       up.disabled = index === 0;
       down.disabled = index === draft.length - 1;
-      actions.append(up, down, button('Remove', () => { draft.splice(index, 1); renderDraft(); }));
+      actions.append(up, down, button('Remove', () => { draft.splice(index, 1); renderDraft(); checkpointRoutine(); }));
       row.append(actions);
       return row;
     }));
@@ -679,7 +896,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     clearDraft();
     byId('custom-intensity-label').hidden = Boolean(preset);
     byId('routine-editor-title').textContent = t(preset ? 'Edit stretch preset' : 'Build a routine');
-    byId('custom-clear').textContent = t(preset ? 'Restore draft' : 'Clear draft');
+    byId('custom-clear').textContent = t('Clear exercises');
     byId('editor-saved-title').hidden = Boolean(preset);
     byId('custom-list').hidden = Boolean(preset);
     byId('custom-search').value = '';
@@ -768,11 +985,12 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     byId('my-routines').replaceChildren(...personal.map(routine => routineRow(routine, true)));
     byId('unified-routines').replaceChildren(...matchingUnified.filter(routine => routine.builtin).map(routine => routineRow(routine, true)));
     const stretchPresets = stretchPresetsForToday().filter(routine => (!category || category === 'stretch') && (!equipment || equipment === 'Bodyweight')
-      && (!difficulty || difficulty === 'Beginner') && (!max || routine.steps.reduce((total, step) => total + step.seconds, 0) <= max)
+      && (!difficulty || difficulty === 'Beginner') && (!max || routine.steps.reduce((total, step, index) => total + (index === 0 && step.kind === 'change' ? 0 : step.seconds), 0) <= max)
       && (!search || (routine.edited && !routine.defaultName ? routine.name : t(routine.name)).toLocaleLowerCase().includes(search)));
     byId('preloaded-routines-title').hidden = !stretchPresets.length && !matchingUnified.some(routine => routine.builtin);
     renderPresets(stretchPresets);
     byId('routine-empty').hidden = Boolean(stretchPresets.length || matchingUnified.length);
+    byId('routine-draft-recovery').hidden = !savedRoutineDraft;
   }
 
   function previewRoutine(routine) {
@@ -791,8 +1009,10 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       const plan = routine.plan?.[index];
       const detail = movement.mode === 'seconds'
         ? ((plan?.sets ?? 1) > 1 ? plan.sets + ' ' + t('sets') + ' × ' : '') + (plan?.seconds ?? 30) + ' ' + t(movement.side ? 'sec per side' : 'sec')
-        : (plan?.sets ?? 1) + ' ' + t((plan?.sets ?? 1) === 1 ? 'set' : 'sets');
-      item.textContent = movementName(movement) + ' | ' + detail;
+        : plan?.reps ? (plan.sets ?? 1) + ' × ' + plan.reps + ' ' + t('reps')
+          : (plan?.sets ?? 1) + ' ' + t((plan?.sets ?? 1) === 1 ? 'set' : 'sets');
+      const side = movement.side ? (plan?.side === 'Left' ? t('Left only') : plan?.side === 'Right' ? t('Right only') : t('Both sides')) : '';
+      item.textContent = movementName(movement) + ' | ' + [detail, side].filter(Boolean).join(' · ');
       const picture = illustration(document, id);
       if (picture) { item.className = 'preview-move'; item.append(picture); }
       return item;
@@ -840,13 +1060,16 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     } finally { input.value = ''; }
   };
   function startGuided(routine) {
+    if (workoutDraft || freestyle) { resumeWorkoutDraft(); return; }
     run = { id: crypto.randomUUID(), routine, index: 0, round: 1, skipped: 0, startedAt: Date.now(), logged: [] };
     openMovement(routine.items[0]);
+    checkpoint();
   }
   byId('saved-routine-start').onclick = () => startGuided(pickedRoutine);
-  function editGuided(routine) {
+  function editGuided(routine, duplicate = false) {
     prepareEditor(routineType(routine));
-    editId = routine.builtin ? undefined : routine.id;
+    editId = routine.builtin || duplicate ? undefined : routine.id;
+    byId('routine-editor-title').textContent = t(duplicate ? 'Duplicate routine' : editId ? 'Edit routine' : 'Build a routine');
     draft = routine.items.map((id, index) => ({ id, ...routine.plan?.[index] }));
     byId('custom-name').value = routine.builtin ? t(routine.name) : routine.name;
     byId('custom-intensity').value = routine.intensity ?? '';
@@ -855,6 +1078,27 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     byId('custom-name').focus();
   }
   byId('saved-routine-edit').onclick = () => editGuided(pickedRoutine);
+  byId('duplicate-routine').onclick = () => editGuided(pickedRoutine, true);
+  byId('resume-routine-draft').onclick = () => {
+    const saved = savedRoutineDraft;
+    if (!saved) return;
+    prepareEditor(saved.editorType, saved.editingPreset);
+    if (saved.editId && !data.routines.some(routine => routine.id === saved.editId)) {
+      status.textContent = t('The original routine was deleted. Duplicate a current routine or discard this draft.');
+      openFitness('custom');
+      return;
+    }
+    editId = saved.editId;
+    draft = saved.draft.filter(item => movementById.has(item.id));
+    byId('custom-name').value = saved.name;
+    byId('custom-intensity').value = saved.intensity;
+    if (editId) byId('routine-editor-title').textContent = t('Edit routine');
+    renderDraft();
+    openFitness('custom');
+  };
+  byId('discard-routine-draft').onclick = () => {
+    if (window.confirm(t('Discard this routine draft?'))) storeRoutineDraft(null);
+  };
   byId('saved-routine-back').onclick = () => {
     openStretch();
   };
@@ -867,7 +1111,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
   }
   byId('delete-routine').onclick = () => deleteGuided(pickedRoutine);
 
-  function openMovement(id) {
+  function openMovement(id, recoveredSets) {
     refreshData();
     active = movementById.get(id);
     hold = undefined;
@@ -882,8 +1126,11 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     field('seconds').value = planned?.seconds ?? 30;
     field('sets').value = planned?.sets ?? 1;
     field('reps').value = '';
+    pendingSet = false;
+    field('pending-actions').hidden = true;
     const previous = freestyleCard ? freestyle?.entries[freestyleEdit] : undefined;
     completedSets = previous?.movement === id ? (previous.setResults ?? []).map(set => ({ ...set })) : [];
+    if (recoveredSets) completedSets = recoveredSets.map(set => ({ ...set }));
     if (previous?.movement === id) {
       field('sets').value = previous.sets ?? 1;
       field('reps').value = previous.reps ?? '';
@@ -936,16 +1183,22 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     field('sets').required = !timed;
     field('seconds-label').hidden = !timed;
     field('seconds-caption').textContent = t(active.side ? 'Seconds per side' : 'Seconds');
-    field('side-label').hidden = !active.side;
+    field('side-label').hidden = !(active.side || unilateral.has(active.id));
+    field('side-caption').textContent = t(!timed && unilateral.has(active.id) ? 'Side for these repetitions' : 'Sides');
+    field('side').required = unilateral.has(active.id);
+    for (const option of field('side').options ?? []) {
+      if (option.value === 'Both') option.hidden = unilateral.has(active.id) && !active.side;
+    }
     field('side-phase').hidden = !timed;
     field('side-phase').textContent = '';
-    field('side').value = previous?.movement === id ? previous.side ?? 'Both' : planned?.side ?? 'Both';
+    field('side').value = previous?.movement === id ? previous.side ?? (unilateral.has(active.id) && !active.side ? '' : 'Both') : planned?.side ?? (unilateral.has(active.id) && !active.side ? '' : 'Both');
     field('seconds').required = timed;
     field('seconds').disabled = false;
     field('weight-label').hidden = !(active.weighted ?? active.equipment.startsWith('Dumbbells'));
     field('weight-caption').textContent = t(active.equipment.startsWith('Dumbbells') ? 'Weight per dumbbell (kg)' : 'Weight (kg)');
     field('timing').hidden = !timed;
     field('skip').hidden = !run;
+    field('previous').hidden = !run || run.index === 0;
     field('close').textContent = t(run ? 'End routine' : 'Close');
     field('save').textContent = t(run ? 'Log & continue' : 'Log exercise');
     field('save').classList.toggle('primary', !timed);
@@ -959,7 +1212,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     paintHold();
     if (!card.open) card.showModal();
     paintMovement();
-    if (run && categoryOf(active) === 'aerobics') field('timer-toggle').onclick();
+    if (run && !recoveredSets && categoryOf(active) === 'aerobics') field('timer-toggle').onclick();
   }
 
   function paintMovement(side = active.side && (field('side').value === 'Right' ? 'Right' : 'Left')) {
@@ -1003,6 +1256,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     stopRest();
     hold = undefined;
     run.awaiting = true;
+    checkpoint([]);
     card.close();
     showRoutineSummary(run);
   }
@@ -1011,8 +1265,10 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     if (!card.open) return;
     if (!run) { card.close(); return; }
     if (skipped) run.skipped++;
-    if (++run.index < run.routine.items.length) openMovement(run.routine.items[run.index]);
-    else reviewRound();
+    if (++run.index < run.routine.items.length) {
+      openMovement(run.routine.items[run.index]);
+      checkpoint([]);
+    } else reviewRound();
   }
 
   byId('routine-repeat').onclick = () => {
@@ -1022,6 +1278,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     run.round++;
     run.index = 0;
     openMovement(run.routine.items[0]);
+    checkpoint([]);
   };
   byId('routine-finish').onclick = () => {
     if (!run?.awaiting) return;
@@ -1037,6 +1294,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       }), 'Workout saved.')) return;
     }
     run = undefined;
+    storeWorkoutDraft(null);
     showRoutineSummary(completed, true);
   };
   byId('routine-summary-done').onclick = () => show('home', 'home-title');
@@ -1272,6 +1530,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
   }
 
   function finishFreestyle(makeRoutine) {
+    if (freestyle && workoutDraft?.freestyleId === freestyle.id) { resumeWorkoutDraft(); return; }
     if (!freestyle?.entries.length) return;
     const { id, entries } = freestyle;
     const workout = { id, date: new Date().toISOString(), seconds: freestyleSeconds(), items: entries.map(entry => entry.id) };
@@ -1285,6 +1544,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
   }
 
   byId('freestyle-start').onclick = () => {
+    if (workoutDraft) { resumeWorkoutDraft(); return; }
     if (!freestyle && !storeFreestyle({ id: crypto.randomUUID(), startedAt: Date.now(), entries: [] })) return;
     openFitness('freestyle');
   };
@@ -1324,7 +1584,11 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
   byId('browse-fitness').addEventListener('click', () => openFitness('strength'));
   byId('strength-library').onclick = () => { pickingFreestyle = false; openFitness('exercises'); };
   byId('strength-custom').onclick = () => { prepareEditor('strength'); openFitness('custom'); };
-  byId('editor-back').onclick = openStretch;
+  byId('editor-back').onclick = () => {
+    if (editorDirty && !storeRoutineDraft({ draft, editId, editingPreset, editorType,
+      name: byId('custom-name').value, intensity: byId('custom-intensity').value })) return;
+    openStretch();
+  };
   byId('library-exercises').onclick = () => { pickingFreestyle = false; openFitness('exercises'); };
   byId('home-create').onclick = () => { prepareEditor('strength'); openFitness('custom'); };
   byId('home-freestyle').onclick = () => byId('freestyle-start').onclick();
@@ -1382,8 +1646,15 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     if (draft.length === 100 || !byId('custom-movement').value) return;
     draft.push({ id: byId('custom-movement').value, seconds: 30 });
     renderDraft();
+    checkpointRoutine();
   };
-  byId('custom-clear').onclick = () => prepareEditor(editorType, editingPreset);
+  byId('custom-clear').onclick = () => {
+    draft = [];
+    renderDraft();
+    checkpointRoutine();
+  };
+  byId('routine-form').addEventListener('input', checkpointRoutine);
+  byId('routine-form').addEventListener('change', checkpointRoutine);
   byId('routine-form').onsubmit = event => {
     event.preventDefault();
     const name = byId('custom-name').value;
@@ -1396,6 +1667,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       const defaultName = (!editingPreset.edited || editingPreset.defaultName) && name === t(editingPreset.name);
       const preset = { name: defaultName ? editingPreset.name : name, ...(defaultName ? { defaultName: true } : {}), sequence: draft.map(item => [movementById.get(item.id).pose, item.seconds]) };
       if (persist(current => ({ ...current, presets: { ...current.presets, [key]: preset } }), 'Preset saved.')) {
+        storeRoutineDraft(null);
         prepareEditor('stretch');
         openStretch();
       }
@@ -1407,6 +1679,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
         ? { seconds: item.seconds ?? 30, ...(item.sets > 1 ? { sets: item.sets } : {}), ...(item.side ? { side: item.side } : {}) }
         : { sets: item.sets ?? 1, ...(item.reps === undefined ? {} : { reps: item.reps }) }) };
     if (persist(current => ({ ...current, routines: [...current.routines.filter(item => item.id !== routine.id), routine] }), 'Routine saved.')) {
+      storeRoutineDraft(null);
       clearDraft();
       openStretch();
     }
@@ -1416,6 +1689,11 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     const value = Number(field(timed ? 'seconds' : 'reps').value);
     if (!Number.isInteger(value) || value < 1 || value > (timed ? 3600 : 1000)) return undefined;
     const set = timed ? { seconds: value } : { reps: value };
+    if (unilateral.has(active.id) && !active.side) {
+      const side = field('side').value;
+      if (!['Left', 'Right'].includes(side)) return undefined;
+      set.side = side;
+    }
     if (active.side && timed) {
       set.side = field('side').value;
       if (set.side === 'Both') set.seconds *= 2;
@@ -1449,22 +1727,26 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
         input.setAttribute('aria-label', number.textContent + ' · ' + t(label));
         input.addEventListener('input', () => {
           if (!input.checkValidity()) return;
+          const updated = { ...set };
+          if (optional && input.value === '') delete updated[key];
+          else updated[key] = Number(input.value);
+          const next = completedSets.map((value, position) => position === index ? updated : value);
+          if (!checkpoint(next)) { input.value = set[key] ?? ''; return; }
           if (optional && input.value === '') delete set[key];
           else set[key] = Number(input.value);
         });
         row.append(input);
       };
       if (set.seconds === undefined) addNumber('reps', 'Repetitions', 1, 1000);
-      else {
-        addNumber('seconds', 'Seconds', 1, 7200);
-        if (set.side) {
+      else addNumber('seconds', 'Seconds', 1, 7200);
+      if (set.side) {
           const label = document.createElement('small');
           label.textContent = t(set.side === 'Both' ? 'Both sides' : set.side + ' side');
           row.append(label);
-        }
       }
       if (!field('weight-label').hidden) addNumber('kg', active.equipment.startsWith('Dumbbells') ? 'Weight per dumbbell (kg)' : 'Weight (kg)', 0, 1000, true);
       row.append(routineIcon('Close', 'Remove set', () => {
+        if (!checkpoint(completedSets.filter((_, position) => position !== index))) return;
         completedSets.splice(index, 1);
         renderSets();
         paintHold();
@@ -1482,7 +1764,10 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     const set = readSet();
     if (!set) { field('status').textContent = t('Enter valid exercise measurements.'); return false; }
     stopRest();
+    if (!checkpoint([...completedSets, set])) return false;
     completedSets.push(set);
+    pendingSet = false;
+    field('pending-actions').hidden = true;
     recordedSeconds = recordedSide = undefined;
     hold = undefined;
     field('status').textContent = t('Set saved');
@@ -1505,17 +1790,65 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     field(active.mode === 'seconds' ? 'timer-toggle' : 'reps').focus();
   };
 
+  function upsertGuided(movement, details) {
+    const position = run.logged.findIndex(entry => entry.round === run.round && entry.position === run.index);
+    const previous = run.logged[position];
+    const entry = { id: previous?.id ?? crypto.randomUUID(), date: previous?.date ?? new Date().toISOString(),
+      movement, round: run.round, position: run.index, ...details };
+    if (previous) run.logged[position] = entry;
+    else run.logged.push(entry);
+  }
+
+  byId('exercise-form').addEventListener('keydown', event => {
+    if (event.key === 'Enter' && event.target.matches('input[type="number"]')) event.preventDefault();
+  });
+  for (const name of ['reps', 'weight', 'seconds', 'side']) {
+    field(name).addEventListener('input', () => { pendingSet = true; });
+  }
+  field('record-pending').onclick = () => {
+    if (completeSet()) byId('exercise-form').onsubmit({ preventDefault() {} });
+  };
+  field('discard-pending').onclick = () => {
+    pendingSet = false;
+    recordedSeconds = undefined;
+    field('pending-actions').hidden = true;
+    if (completedSets.length) byId('exercise-form').onsubmit({ preventDefault() {} });
+    else if (run) advance(true);
+  };
+  field('previous').onclick = () => {
+    if (!run?.index || pendingSet) {
+      if (pendingSet) field('status').textContent = t('Record the pending set before going back.');
+      return;
+    }
+    if (completedSets.length) upsertGuided(active.id, { setResults: completedSets.slice() });
+    run.index--;
+    const previous = run.logged.find(entry => entry.round === run.round && entry.position === run.index);
+    const sets = previous?.setResults ?? (previous?.reps ? Array.from({ length: previous.sets }, () =>
+      ({ reps: previous.reps, ...(previous.kg === undefined ? {} : { kg: previous.kg }) })) : previous?.seconds ? [
+      { seconds: previous.seconds, ...(previous.side ? { side: previous.side } : {}) },
+    ] : []);
+    openMovement(previous?.movement ?? run.routine.items[run.index], sets);
+    checkpoint();
+  };
+
   byId('exercise-form').onsubmit = event => {
     event.preventDefault();
     if (!card.open || field('save').disabled) return;
+    if ((completedSets.length && (pendingSet || recordedSeconds !== undefined))) {
+      field('pending-actions').hidden = false;
+      field('status').textContent = t('Record or discard the pending set before continuing.');
+      return;
+    }
     const set = completedSets.length ? undefined : readSet();
     if (!completedSets.length && !set) { field('status').textContent = t('Enter valid exercise measurements.'); return; }
+    const ownDraft = workoutDraft && (run ? workoutDraft.run?.id === run.id
+      : !workoutDraft.run && workoutDraft.movement === active.id && workoutDraft.freestyleId === (freestyleCard ? freestyle?.id : undefined));
     const details = completedSets.length ? { setResults: completedSets.slice() }
       : set.seconds !== undefined ? set : { ...set, sets: Number(field('sets').value) };
     stopRest();
     if (freestyleCard && freestyle) {
       const previous = freestyle.entries[freestyleEdit];
-      const entry = { id: previous?.id ?? crypto.randomUUID(), date: previous?.date ?? new Date().toISOString(), movement: active.id, ...details };
+      const entry = { id: previous?.id ?? (ownDraft ? workoutDraft.entryId : crypto.randomUUID()), date: previous?.date ?? new Date().toISOString(), movement: active.id, ...details };
       const entries = freestyle.entries.slice();
       if (previous) entries[freestyleEdit] = entry;
       else entries.push(entry);
@@ -1525,14 +1858,18 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
         field('status').textContent = byId('freestyle-status').textContent;
         return;
       }
+      if (ownDraft) storeWorkoutDraft(null);
       card.close();
       openFitness('freestyle');
       return;
     }
     if (run) {
-      run.logged.push({ id: crypto.randomUUID(), date: new Date().toISOString(), movement: active.id, round: run.round, ...details });
+      upsertGuided(active.id, details);
+      if (checkpoint([])) advance();
+    } else if (log(active.id, details, ownDraft ? workoutDraft.entryId : undefined)) {
+      if (ownDraft) storeWorkoutDraft(null);
       advance();
-    } else if (log(active.id, details)) advance();
+    }
     else field('status').textContent = status.textContent;
   };
   field('skip').onclick = () => {
@@ -1540,17 +1877,24 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
     if (state && phases[state.index]?.kind === 'change') {
       hold.skip();
       paintHold();
-    } else if (completedSets.length) byId('exercise-form').onsubmit({ preventDefault() {} });
+    } else if (pendingSet || completedSets.length || recordedSeconds !== undefined) {
+      if (pendingSet && !completedSets.length) {
+        field('pending-actions').hidden = false;
+        field('status').textContent = t('Record or discard the pending set before continuing.');
+      } else byId('exercise-form').onsubmit({ preventDefault() {} });
+    }
     else advance(true);
   };
   field('close').onclick = () => {
     if (run && (run.logged.length || completedSets.length)) {
       if (!window.confirm(t('End this round and review your completed exercises?'))) return;
-      if (completedSets.length) run.logged.push({ id: crypto.randomUUID(), date: new Date().toISOString(),
-        movement: active.id, round: run.round, setResults: completedSets.slice() });
+      if (completedSets.length) upsertGuided(active.id, { setResults: completedSets.slice() });
       run.skipped += run.routine.items.length - run.index - Number(completedSets.length > 0);
       reviewRound();
-    } else card.close();
+    } else {
+      if (run && !completedSets.length) storeWorkoutDraft(null);
+      card.close();
+    }
   };
   card.addEventListener('cancel', event => { if (run || hold?.read().running) event.preventDefault(); });
   card.addEventListener('close', () => {
@@ -1569,6 +1913,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
   field('swap').onchange = () => { if (!completedSets.length) openMovement(field('swap').value); };
   field('side').onchange = () => { hold = undefined; recordedSeconds = recordedSide = undefined; paintHold(); paintMovement(); };
   field('timer-toggle').onclick = () => {
+    if (unilateral.has(active.id) && !field('side').checkValidity()) { field('side').reportValidity(); return; }
     if (!field('seconds').checkValidity() && !field('seconds').disabled) {
       field('seconds').reportValidity();
       return;
@@ -1580,7 +1925,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       unlockAudio();
       if (!hold || state.index === phases.length) {
         recordedSeconds = recordedSide = undefined;
-        phases = holdSteps(Number(field('seconds').value), active.side ? field('side').value : '', Boolean(run || freestyleCard));
+        phases = holdSteps(Number(field('seconds').value), active.side || unilateral.has(active.id) ? field('side').value : '', Boolean(run || freestyleCard));
         hold = createTimer(phases);
         lastPhase = undefined;
       }
@@ -1663,6 +2008,10 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
   byId('history-range').onchange = renderHistory;
   byId('progress-filter').onchange = renderHistory;
   byId('progress-range').onchange = renderHistory;
+  byId('progress-period').onchange = () => { periodOffset = 0; renderHistory(); };
+  byId('progress-previous').onclick = () => { periodOffset--; renderHistory(); };
+  byId('progress-next').onclick = () => { if (periodOffset < 0) periodOffset++; renderHistory(); };
+  byId('progress-metric').onchange = renderHistory;
   function saveSetupNote(id, note) {
     return persist(current => {
       const setupNotes = { ...current.setupNotes };
@@ -1794,6 +2143,35 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
   });
   refreshData();
   recoverFreestyle();
+  recoverWorkoutDraft();
+  recoveryControls();
+  byId('recover-workout').onclick = resumeWorkoutDraft;
+  byId('discard-workout').onclick = () => {
+    if (!window.confirm(t('Discard this unfinished workout?'))) return;
+    if (storeWorkoutDraft(null)) storeFreestyle(null);
+  };
+  byId('save-partial').onclick = () => {
+    if (!workoutDraft) { finishFreestyle(false); return; }
+    const saved = workoutDraft;
+    if (saved.run) {
+      run = saved.run;
+      run.startedAt = Date.now() - (saved.elapsed ?? 0) * 1000;
+      if (saved.sets.length) upsertGuided(saved.movement, { setResults: saved.sets });
+      run.awaiting = true;
+      byId('routine-finish').onclick();
+    } else if (saved.freestyleId) {
+      const entries = freestyle.entries.slice();
+      if (saved.sets.length) {
+        const original = entries[saved.freestyleEdit];
+        const entry = { id: original?.id ?? saved.entryId, date: original?.date ?? new Date().toISOString(),
+          movement: saved.movement, setResults: saved.sets };
+        if (original) entries[saved.freestyleEdit] = entry;
+        else entries.push(entry);
+      }
+      if (!storeFreestyle({ ...freestyle, entries }) || !storeWorkoutDraft(null)) return;
+      finishFreestyle(false);
+    } else if (saved.sets.length && log(saved.movement, { setResults: saved.sets }, saved.entryId)) storeWorkoutDraft(null);
+  };
   renderToday();
   renderRoutines();
   if (rideLogId && data.entries.some(entry => entry.id === rideLogId)) resetRide();
@@ -1801,6 +2179,7 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
   document.addEventListener('visibilitychange', () => { if (!document.hidden) renderToday(); });
   return {
     redrawCharts, renderToday,
+    hasEntry(id) { return data.entries.some(entry => entry.id === id); },
     refreshRoutineBrowser() { refreshData(); renderRoutines(); },
     openLibrary() { pickingFreestyle = false; openFitness('exercises'); },
     isWorkoutActive() { return Boolean(run || (card.open && (freestyleCard || hold || completedSets.length || rest))); },
@@ -1813,8 +2192,8 @@ export function initFitness({ show, unlockAudio, playChime, renderPresets = () =
       byId('backup-status').textContent = '';
     },
     canReload() {
-      return !run && !freestyle && !card.open && !byId('activity-card').open && !byId('weight-card').open && !byId('steps-card').open
-        && !byId('custom-exercise-card').open && !draft.length && !byId('custom-name').value.trim() && rideStart === undefined && !rideElapsed;
+      return !run && !freestyle && !card.open && !historyEditor.open && !byId('activity-card').open && !byId('weight-card').open && !byId('steps-card').open
+        && !byId('custom-exercise-card').open && !editorDirty && rideStart === undefined && !rideElapsed;
     },
     exportPreset(preset) {
       exportRoutine({ id: 'preset-' + preset.minutes, name: preset.edited && !preset.defaultName ? preset.name : t(preset.name), type: 'stretch',

@@ -137,7 +137,7 @@ export function readBackup(value) {
               ? Number.isInteger(set.seconds) && number(set.seconds, 1, 7200) && set.reps === undefined
               : Number.isInteger(set.reps) && number(set.reps, 1, 1000) && set.seconds === undefined)
               && (set.kg === undefined || number(set.kg, 0, 1000))
-              && (set.side === undefined || (timed && ['Both', 'Left', 'Right'].includes(set.side))))) {
+              && (set.side === undefined || ['Both', 'Left', 'Right'].includes(set.side)))) {
           throw new Error('Invalid exercise set results.');
         }
         return { id, date, movement, ...(round === undefined ? {} : { round }),
@@ -153,7 +153,7 @@ export function readBackup(value) {
     }
     if (knownIds.has(movement) && Number.isInteger(sets) && number(sets, 1, 100)
         && Number.isInteger(reps) && number(reps, 1, 1000)
-        && (kg === undefined || number(kg, 0, 1000))) return { id, date, movement, sets, reps, kg, ...roundInfo };
+        && (kg === undefined || number(kg, 0, 1000))) return { id, date, movement, sets, reps, kg, ...roundInfo, ...(['Left', 'Right'].includes(side) ? { side } : {}) };
     throw new Error('The backup contains an invalid activity entry.');
   });
   const routines = value.routines.map(routine => {

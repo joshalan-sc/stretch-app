@@ -73,6 +73,10 @@
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14"/></symbol>
     <symbol id="i-previous" viewBox="0 0 24 24"><path d="M19 5 8 12l11 7zM5 5v14"/></symbol>
     <symbol id="i-next" viewBox="0 0 24 24"><path d="m5 5 11 7-11 7zM19 5v14"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15a9 9 0 0 1-11-11A9 9 0 1 0 20 15Z"/></symbol>
+    <symbol id="i-update" viewBox="0 0 24 24"><path d="M20 8a9 9 0 1 0 0 8m0-14v6h-6"/></symbol>
+    <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><path d="M10 3h4l.5 2.4 2 .9 2.1-1.3 2.8 2.8-1.3 2.1.9 2.1 2.4.5v3.8l-2.4.5-.9 2 1.3 2.1-2.8 2.8-2.1-1.3-2 .9-.5 2.4h-4l-.5-2.4-2-.9-2.1 1.3-2.8-2.8L3.9 19 3 17l-2.4-.5v-3.8l2.4-.5.9-2.1L2.6 8l2.8-2.8 2.1 1.3 2-.9z" transform="translate(2 0) scale(.83)"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8M5 10v10h5v-6h4v6h5V10"/></symbol>
     <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 5c-3-2-6-2-10-1v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-4-1-7-1-10 1v15"/></symbol>
@@ -112,6 +116,16 @@
     <p id="update-notice" role="status"></p>
     <div class="fitness-nav"><button id="update-now" type="button" class="primary">Update now</button><button id="update-later" type="button">Later</button></div>
   </div>
+      <section id="preset-recovery" class="surface-card update-banner" hidden aria-label="Unfinished stretch routine">
+        <p>Unfinished stretch routine</p>
+        <div class="fitness-nav"><button id="resume-preset" type="button" class="primary">Resume workout</button><button id="save-preset-partial" type="button">Save recorded progress</button><button id="discard-preset" type="button">Discard workout</button></div>
+        <p id="preset-recovery-status" role="status"></p>
+      </section>
+      <section id="workout-recovery" class="surface-card update-banner" hidden aria-label="Unfinished workout">
+        <p>Unfinished workout</p>
+        <div class="fitness-nav"><button id="recover-workout" type="button" class="primary">Resume workout</button><button id="save-partial" type="button">Save recorded progress</button><button id="discard-workout" type="button">Discard workout</button></div>
+        <p id="recovery-status" role="status"></p>
+      </section>
       <div id="today">
         <div id="daily-goal" class="daily-goal"><strong id="active-left"></strong><small id="active-target"></small></div>
         <progress id="today-goal-meter" aria-label="Daily activity goal" value="0" max="30"></progress>
@@ -149,13 +163,14 @@
         <label>Difficulty<select id="routine-difficulty"><option value="">All</option><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select></label>
       </div>
       </details>
+      <div id="routine-draft-recovery" class="fitness-nav" hidden><button id="resume-routine-draft" type="button">Resume routine draft</button><button id="discard-routine-draft" type="button">Discard routine draft</button></div>
       <p id="routine-empty" role="status" hidden>No matching routines.</p>
       <h2 id="my-routines-title" class="routine-group">My routines</h2>
       <div id="my-routines" class="fitness-list"></div>
       <h2 id="preloaded-routines-title" class="routine-group">Preloaded routines</h2>
       <div id="presets"></div>
       <div id="unified-routines" class="fitness-list"></div>
-      <div id="stretch-routines" class="fitness-list"></div>
+      <div id="stretch-routines" class="fitness-list" hidden></div>
     </section>
     <section id="fitness" hidden aria-labelledby="fitness-title">
       <h1 id="fitness-title" tabindex="-1">Exercise & activity</h1>
@@ -199,7 +214,7 @@
         <ol id="saved-routine-items"></ol>
         <div class="fitness-nav">
           <button id="saved-routine-start" type="button" class="primary">Start</button>
-          <button id="saved-routine-edit" type="button">Edit routine</button>
+          <button id="duplicate-routine" type="button">Duplicate routine</button><button id="saved-routine-edit" type="button">Edit routine</button>
           <button id="share-routine" type="button">Export routine</button>
           <button id="delete-routine" type="button">Delete routine</button>
           <button id="saved-routine-back" type="button">Back to routines</button>
@@ -233,6 +248,7 @@
         </div>
         </details>
         <details class="filter-disclosure"><summary>Custom exercises</summary><button id="create-exercise" type="button">Create exercise</button></details>
+        <p id="exercise-empty" role="status" hidden>No exercises match. Clear search or reset filters.</p>
         <div id="exercise-list" class="fitness-list"></div>
       </div>
       <div id="fitness-custom" hidden>
@@ -297,8 +313,16 @@
       <div id="fitness-progress" hidden>
         <div class="fitness-fields">
           <label>Show<select id="progress-filter"><option value="">All activity</option></select></label>
-          <label>Date range<select id="progress-range"><option value="">All dates</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select></label>
+          <label id="progress-range-label">Date range<select id="progress-range"><option value="">All dates</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="180">Last 180 days</option></select></label>
         </div>
+        <div class="fitness-nav" id="progress-period-controls">
+          <button type="button" id="progress-previous" aria-label="Previous period">←</button>
+          <label>Period<select id="progress-period"><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option></select></label>
+          <button type="button" id="progress-next" aria-label="Next period">→</button>
+          <strong id="progress-period-label"></strong>
+        </div>
+        <label id="progress-metric-label" hidden>Metric<select id="progress-metric"></select></label>
+        <p id="progress-best" hidden></p>
         <div id="history-progress"></div>
       </div>
     </section>
@@ -368,6 +392,13 @@
       <button id="undo-preset" type="button" hidden>Undo log</button>
       <button class="primary start" id="preset-return" type="button" data-stretch>Back to routines</button>
     </section>
+    <section id="about" class="settings-page" hidden aria-labelledby="about-move">
+      <div class="settings-heading"><button id="about-back" type="button" class="soft-icon" aria-label="Go back"><svg class="ui-icon" aria-hidden="true"><use href="#i-previous"/></svg></button><h1 id="about-move" tabindex="-1">About Move</h1></div>
+      <section class="settings-section"><h3><svg class="ui-icon" aria-hidden="true"><use href="#i-book"/></svg><span>About Move</span></h3><p>Move is a free personal movement journal, exercise guide and progress tracker. It has no ads or registration. Your records stay in this browser. Export a backup before clearing site data or changing devices.</p></section>
+      <section class="settings-section"><h3><svg class="ui-icon" aria-hidden="true"><use href="#i-update"/></svg><span>Installation</span></h3>    <p>To install, open Move in your mobile browser and choose Install app or Add to Home Screen from its menu. On iPhone, use Safari's Share menu and Add to Home Screen.</p></section>
+      <section class="settings-section"><h3><svg class="ui-icon" aria-hidden="true"><use href="#i-history"/></svg><span>Data privacy and backups</span></h3>    <p>Routine files include movement names, structure and required custom definitions. Full backups contain your personal records and preferences. Use History to delete activity and weight entries. Clearing browser storage removes local records.</p></section>
+      <section class="settings-section"><h3><svg class="ui-icon" aria-hidden="true"><use href="#i-book"/></svg><span>Release notes</span></h3><p>Version 17.3 &middot; Release 17.3</p><p>Settings now groups updates, personalisation, appearance, workout preferences and backups. About Move has its own page.</p></section>
+    </section>
   </main>
   <section id="startup-error" hidden aria-labelledby="startup-title">
     <h1 id="startup-title" tabindex="-1">Move could not start</h1>
@@ -423,6 +454,14 @@
       <p id="steps-status" role="status"></p>
     </form>
   </dialog>
+  <dialog id="history-edit-card" class="exercise-card" aria-labelledby="history-edit-title">
+    <h2 id="history-edit-title">Edit recorded exercise</h2>
+    <form id="history-edit-form">
+      <ol id="history-edit-sets" class="fitness-list"></ol>
+      <div class="fitness-nav"><button id="history-add-set" type="button">Add set</button><button type="submit" class="primary">Save changes</button><button id="history-edit-close" type="button">Cancel</button></div>
+      <p id="history-edit-status" role="status"></p>
+    </form>
+  </dialog>
   <dialog id="exercise-card" class="exercise-card" aria-labelledby="exercise-title">
     <div class="exercise-card-top" tabindex="-1" autofocus>
       <button id="exercise-library-back" type="button" class="soft-icon" aria-label="Back to library"><svg class="ui-icon" aria-hidden="true"><use href="#i-book"/></svg></button>
@@ -459,7 +498,7 @@
       <ol id="exercise-completed-sets"></ol>
       <div class="fitness-fields exercise-entry">
         <span id="exercise-pending-set-number" class="set-caption"></span>
-        <label id="exercise-side-label" hidden>Sides<select id="exercise-side"><option value="Both">Both sides</option><option value="Left">Left only</option><option value="Right">Right only</option></select></label>
+        <label id="exercise-side-label" hidden><span id="exercise-side-caption">Sides</span><select id="exercise-side"><option value="" hidden>Choose a side</option><option value="Both">Both sides</option><option value="Left">Left only</option><option value="Right">Right only</option></select></label>
         <label id="exercise-reps-label">Reps per set<input id="exercise-reps" type="number" min="1" max="1000" inputmode="numeric" placeholder="Reps"></label>
         <label id="exercise-sets-label">Sets<input id="exercise-sets" type="number" min="1" max="100" value="1" inputmode="numeric"></label>
         <label id="exercise-weight-label"><span id="exercise-weight-caption">Weight (kg)</span><input id="exercise-weight" type="number" min="0" max="1000" step="any" inputmode="decimal" placeholder="Optional"></label>
@@ -481,8 +520,13 @@
       <div class="fitness-nav">
         <button id="exercise-add-routine" type="button">Add to routine</button>
         <button type="submit" class="primary" id="exercise-save">Log exercise</button>
+        <button type="button" id="exercise-previous" hidden>Previous</button>
         <button type="button" id="exercise-skip" hidden>Skip</button>
         <button type="button" id="exercise-close">Close</button>
+      </div>
+      <div id="exercise-pending-actions" class="fitness-nav" hidden>
+        <button type="button" id="exercise-record-pending">Record set and continue</button>
+        <button type="button" id="exercise-discard-pending">Continue without this set</button>
       </div>
       <p id="exercise-status" role="status"></p>
     </form>
@@ -535,24 +579,54 @@
       <button id="close-stretch" type="submit" autofocus>Back to routine</button>
     </form>
   </dialog>
-  <dialog id="options-card" aria-labelledby="options-title">
-    <h2 id="options-title">Settings</h2>
-    <p id="personalisation-intro" hidden>Welcome to Move. Personalise your app or choose Done to skip.</p>
-    <form id="profile-form" class="fitness-fields">
-      <label>Name or nickname (optional)<input id="profile-name" maxlength="80" autocomplete="nickname"></label>
-      <button type="submit">Save name</button>
+  <dialog id="options-card" class="settings-page" aria-labelledby="options-title">
+    <form method="dialog" class="settings-heading">
+      <button type="submit" class="soft-icon" aria-label="Go back" autofocus><svg class="ui-icon" aria-hidden="true"><use href="#i-previous"/></svg></button>
+      <h2 id="options-title">Settings</h2>
     </form>
-    <p id="profile-status" role="status"></p>
-    <div class="fitness-nav">
-      <button id="theme" type="button" aria-label="Dark theme" aria-pressed="false">Dark</button>
-      <button id="sound" type="button" aria-label="Chime" aria-pressed="false">Chime off</button>
-    </div>
-    <label for="language">Language</label>
-    <select id="language"><option value="device">Follow device language</option><option value="en">English</option><option value="fr">Fran&#231;ais</option></select>
-    <button id="apply-language" type="button">Apply language</button>
-    <p id="language-status" role="status"></p>
-    <label for="scheme">Color scheme</label>
-    <select id="scheme">
+    <p id="personalisation-intro" hidden>Welcome to Move. Personalise your app or choose Done to skip.</p>
+    <section class="settings-section">
+      <h3><svg class="ui-icon" aria-hidden="true"><use href="#i-update"/></svg><span>Application updates</span></h3>
+      <div class="settings-actions">
+        <button id="check-update" class="primary" type="button">Check for updates</button>
+        <button id="apply-update" type="button" hidden>Apply update</button>
+      </div>
+      <p id="update-status" role="status"></p>
+    </section>
+    <section class="settings-section">
+      <h3><svg class="ui-icon" aria-hidden="true"><use href="#i-edit"/></svg><span>Personalisation</span></h3>
+      <form id="profile-form" class="settings-row">
+        <label for="profile-name">Name or nickname (optional)</label>
+        <input id="profile-name" maxlength="80" autocomplete="nickname">
+        <button type="submit">Save name</button>
+      </form>
+      <p id="profile-status" role="status"></p>
+      <div class="settings-row">
+        <label for="language">Language</label>
+        <select id="language"><option value="device">Follow device language</option><option value="en">English</option><option value="fr">Fran&#231;ais</option></select>
+        <button id="apply-language" type="button">Apply language</button>
+      </div>
+      <p id="language-status" role="status"></p>
+    </section>
+    <section class="settings-section">
+      <h3><svg class="ui-icon" aria-hidden="true"><use href="#i-sun"/></svg><span>Appearance</span></h3>
+      <div class="appearance-modes" role="group" aria-label="Appearance">
+        <button id="theme-light" type="button" aria-label="Light theme" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-sun"/></svg><span>Light</span></button>
+        <button id="theme" type="button" aria-label="Dark theme" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-moon"/></svg><span>Dark</span></button>
+      </div>
+      <p id="accent-label">Accent colour</p>
+      <div class="swatches" role="group" aria-labelledby="accent-label">
+          <button type="button" class="swatch" data-accent="navy" aria-label="Navy" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-accent="plum" aria-label="Plum" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-accent="slate" aria-label="Slate" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-accent="red" aria-label="Red" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-accent="yellow" aria-label="Yellow" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-accent="green" aria-label="Green" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-accent="orange" aria-label="Orange" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-accent="brown" aria-label="Brown" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-accent="lime" aria-label="Lime" aria-pressed="false"></button>
+      </div>
+    <select id="scheme" hidden>
       <option value="navy">Navy</option>
       <option value="plum">Plum</option>
       <option value="slate">Slate</option>
@@ -563,28 +637,27 @@
       <option value="brown">Brown</option>
       <option value="lime">Lime</option>
     </select>
-    <form id="goal-form" class="fitness-fields">
-      <label>Daily activity goal in minutes<input id="goal-minutes" type="number" min="0" max="1440" step="1" inputmode="numeric" required></label>
-      <button type="submit">Save goal</button>
-      <button id="disable-goal" type="button">Disable goal</button>
-    </form>
-    <p id="goal-status" role="status"></p>
-    <h3 id="about-move" tabindex="-1">About Move</h3>
-    <p>Move is a free personal movement journal, exercise guide and progress tracker. It has no ads or registration. Your records stay in this browser. Export a backup before clearing site data or changing devices.</p>
-    <p>Routine files include movement names, structure and required custom definitions. Full backups contain your personal records and preferences. Use History to delete activity and weight entries. Clearing browser storage removes local records.</p>
-    <p>To install, open Move in your mobile browser and choose Install app or Add to Home Screen from its menu. On iPhone, use Safari's Share menu and Add to Home Screen.</p>
-    <p id="app-version">Version 17.1 &middot; Release 17.1</p>
-    <button id="check-update" type="button">Check for updates</button>
-    <button id="apply-update" type="button" hidden>Apply update</button>
-    <p id="update-status" role="status"></p>
-    <h3>Backup</h3>
-    <div class="fitness-nav">
-      <button type="button" id="backup-download">Export backup</button>
-      <button type="button" id="backup-open">Import backup</button>
+    </section>
+    <section class="settings-section">
+      <h3><svg class="ui-icon" aria-hidden="true"><use href="#i-strength"/></svg><span>Workout preferences</span></h3>
+      <div class="settings-preference"><span>Timer chime</span><button id="sound" type="button" aria-label="Timer chime" aria-pressed="false">Chime off</button></div>
+      <form id="goal-form" class="settings-row">
+        <label for="goal-minutes">Daily activity goal in minutes</label>
+        <input id="goal-minutes" type="number" min="0" max="1440" step="1" inputmode="numeric" required>
+        <button type="submit">Save goal</button>
+        <button id="disable-goal" type="button">Disable goal</button>
+      </form>
+      <p id="goal-status" role="status"></p>
+    </section>
+    <section class="settings-section">
+      <h3><svg class="ui-icon" aria-hidden="true"><use href="#i-history"/></svg><span>Data and backup</span></h3>
+      <button type="button" class="settings-link" id="backup-download"><svg class="ui-icon" aria-hidden="true"><use href="#i-export"/></svg><span>Export backup</span><svg class="ui-icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+      <button type="button" class="settings-link" id="backup-open"><svg class="ui-icon" aria-hidden="true"><use href="#i-update"/></svg><span>Restore backup</span><svg class="ui-icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
       <input type="file" id="backup-upload" accept="application/json,.json" hidden>
-    </div>
-    <p id="backup-status" role="status"></p>
-    <form method="dialog"><button class="primary" type="submit">Done</button></form>
+      <p id="backup-status" role="status"></p>
+    </section>
+    <form method="dialog" class="settings-actions"><button type="submit">Done</button></form>
+    <p id="app-version" class="settings-version">Version 17.3 &middot; Release 17.3</p>
   </dialog>
 </body>
 </html>

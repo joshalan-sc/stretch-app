@@ -9,13 +9,13 @@ import { t, movementName, movementCue, translateStatic, languagePreference } fro
 translateStatic(document);
 
 const byId = id => document.getElementById(id);
-const screens = ['home', 'stretch', 'library', 'preview', 'session', 'finished', 'fitness'];
+const screens = ['home', 'stretch', 'library', 'preview', 'session', 'finished', 'fitness', 'about'];
 const schemes = new Set(['navy', 'plum', 'slate', 'red', 'yellow', 'green', 'orange', 'brown', 'lime']);
 const figure = byId('figure');
 const displayName = step => movementName(step.exerciseName ? { ...step, name: step.exerciseName } : step) + (step.side ? ' · ' + t(step.side) : '');
 const routineSeconds = routine => routine.steps.reduce((sum, step) => sum + step.seconds, 0);
 const routineDuration = routine => {
-  const seconds = routineSeconds(routine);
+  const seconds = routineSeconds(routine) - (routine.steps[0]?.kind === 'change' ? routine.steps[0].seconds : 0);
   return Math.floor(seconds / 60) + ' min' + (seconds % 60 ? ' ' + seconds % 60 + ' ' + t('sec') : '');
 };
 const routineName = routine => (routine.edited && !routine.defaultName ? routine.name : t(routine.name)) + ' · ' + routineDuration(routine);
@@ -50,6 +50,10 @@ function paintTheme() {
   document.documentElement.dataset.scheme = scheme;
   document.querySelector('meta[name="theme-color"]').content = dark ? '#1B1B1B' : '#F9F9F5';
   byId('theme').setAttribute('aria-pressed', dark);
+  byId('theme-light').setAttribute('aria-pressed', !dark);
+  for (const button of document.querySelectorAll('[data-accent]')) {
+    button.setAttribute('aria-pressed', button.dataset.accent === scheme);
+  }
   if (session?.shown >= 0) paintPose(session.routine.steps[session.shown]);
   if (byId('stretch-card').open) paintLibrarySide(librarySteps?.[lastHoldIndex]?.side);
   fitness?.redrawCharts();
@@ -191,7 +195,7 @@ function show(screen, focusId, navigation = screen, restore = () => show(screen,
 function openPreview(routine) {
   selected = routine;
   byId('preview-title').textContent = routine.edited && !routine.defaultName ? routine.name : t(routine.name);
-  byId('preview-time').textContent = routineDuration(routine) + ' · ' + t('includes changeovers') + ' · ' + t('Bodyweight');
+  byId('preview-time').textContent = routineDuration(routine) + ' · ' + t('includes changeovers') + ' · ' + t('plus initial preparation') + ' · ' + t('Bodyweight');
   const sections = [];
   let list;
   let position;
@@ -313,6 +317,66 @@ function renderHold(withChime = false) {
 
 let presetReview;
 let presetRun;
+// QA-005. Persist only measured progress. An interrupted timer resumes paused.
+const presetDraftKey = 'move-preset-workout-v1';
+let presetDraft;
+try {
+  const saved = JSON.parse(localStorage.getItem(presetDraftKey) ?? 'null');
+  if (saved?.run?.routine?.steps?.length && Array.isArray(saved.run.rounds)) presetDraft = saved;
+} catch { /* Leave invalid local data intact. */ }
+
+function savePresetDraft(next) {
+  try {
+    localStorage.setItem(presetDraftKey, JSON.stringify(next));
+    presetDraft = next;
+    byId('preset-recovery').hidden = !next;
+  } catch {
+    byId('preset-recovery-status').textContent = t('Could not save. Check that browser storage is available and try again.');
+  }
+}
+
+function checkpointPreset(state) {
+  const snapshot = { index: state.index, seconds: state.seconds, skipped: session.skipped, skippedByStep: [...session.skippedByStep] };
+  if (presetDraft?.position && JSON.stringify(snapshot) === JSON.stringify(presetDraft.position)) return;
+  savePresetDraft({ run: presetRun, position: snapshot });
+}
+
+function partialPresetRounds(saved) {
+  const { run, position } = saved;
+  if (!position) return run.rounds;
+  const holds = run.routine.steps.flatMap((step, index) => {
+    if (step.kind !== 'hold' || index > position.index) return [];
+    const remaining = index === position.index ? position.seconds : 0;
+    const seconds = step.seconds - remaining - (new Map(position.skippedByStep).get(index) ?? 0);
+    return seconds > 0 ? [{ movement: 'stretch-' + step.pose, seconds, ...(step.side ? { side: step.side } : {}) }] : [];
+  });
+  return holds.length ? [...run.rounds, holds] : run.rounds;
+}
+
+byId('resume-preset').onclick = () => {
+  if (!presetDraft) return;
+  presetRun = presetDraft.run;
+  if (presetDraft.position) startRoutine(presetRun.routine, true, presetDraft.position);
+  else {
+    presetReview = presetRun;
+    renderPresetReview();
+  }
+};
+byId('save-preset-partial').onclick = () => {
+  if (!presetDraft) return;
+  const { run } = presetDraft;
+  const rounds = partialPresetRounds(presetDraft);
+  const seconds = rounds.flat().reduce((sum, hold) => sum + hold.seconds, 0);
+  const name = run.routine.edited && !run.routine.defaultName ? run.routine.name : undefined;
+  if (!seconds || fitness.logPreset(run.id, run.routine.minutes, seconds, name, rounds)) {
+    savePresetDraft(null);
+    byId('today-status').textContent = t(seconds ? 'Workout saved.' : 'No exercises were logged this time.');
+  }
+};
+byId('discard-preset').onclick = () => {
+  if (window.confirm(t('Discard this unfinished workout?'))) savePresetDraft(null);
+};
+
 
 function finish(completed) {
   const { routine, skipped, skippedByStep } = session;
@@ -328,13 +392,22 @@ function finish(completed) {
     presetRun.skipped += skipped;
     presetRun.seconds += routineSeconds(routine) - skipped;
     presetReview = presetRun;
+    savePresetDraft({ run: presetRun });
+    renderPresetReview();
+  } else {
+    if (!partialPresetRounds(presetDraft ?? { run: presetRun }).some(round => round.length)) savePresetDraft(null);
+    if (browserHistory?.state?.moveDepth > 0) goBack();
+    else openPreview(routine);
+  }
+}
+function renderPresetReview() {
     byId('finished-title').textContent = t('Round finished');
-    byId('finished-routine').textContent = routineName(routine);
+    byId('finished-routine').textContent = routineName(presetRun.routine);
     byId('finished-time').textContent = formatTime(presetRun.seconds);
     byId('finished-message').textContent = t('Review your workout.');
     const rows = presetRun.rounds.flatMap((round, index) => round.map(hold => {
       const row = document.createElement('li');
-      row.textContent = (presetRun.rounds.length > 1 ? t('Round') + ' ' + (index + 1) + ' · ' : '') + hold.name + ' · ' + formatTime(hold.seconds);
+      row.textContent = (presetRun.rounds.length > 1 ? t('Round') + ' ' + (index + 1) + ' · ' : '') + (hold.name ?? hold.movement) + ' · ' + formatTime(hold.seconds);
       return row;
     }));
     byId('finished-holds').replaceChildren(...rows);
@@ -344,15 +417,8 @@ function finish(completed) {
     byId('preset-return').hidden = byId('undo-preset').hidden = true;
     byId('preset-log-status').textContent = '';
     show('finished', 'finished-title', 'home');
-  } else if (presetRun.rounds.length) {
-    presetReview = presetRun;
-    show('finished', 'finished-title', 'home');
-  } else if (browserHistory?.state?.moveDepth > 0) {
-    goBack();
-  } else {
-    openPreview(routine);
-  }
 }
+
 
 byId('preset-finish').addEventListener('click', () => {
   if (!presetReview) return;
@@ -362,6 +428,7 @@ byId('preset-finish').addEventListener('click', () => {
   const name = routine.edited && !routine.defaultName ? routine.name : undefined;
   if (fitness?.logPreset(id, routine.minutes, seconds, name, rounds) === false) return;
   presetReview = presetRun = undefined;
+  savePresetDraft(null);
   byId('finished-title').textContent = t(skipped ? 'Routine finished' : 'Routine complete');
   byId('finished-message').textContent = t(seconds ? 'Well done!' : 'No exercises were logged this time.');
   byId('preset-round-actions').hidden = byId('preset-rest-panel').hidden = true;
@@ -393,6 +460,7 @@ function render(withChime = false) {
     finish(true);
     return;
   }
+  checkpointPreset(state);
   session.running = state.running;
   if (session.shown !== state.index) {
     session.shown = state.index;
@@ -434,11 +502,13 @@ function pauseSession(event) {
   render();
 }
 
-byId('theme').addEventListener('click', () => {
-  dark = !dark;
-  saveSetting('theme', dark ? 'dark' : 'light');
-  paintTheme();
-});
+for (const [id, value] of [['theme', 'dark'], ['theme-light', 'light']]) {
+  byId(id).addEventListener('click', () => {
+    dark = value === 'dark';
+    saveSetting('theme', value);
+    paintTheme();
+  });
+}
 byId('sound').addEventListener('click', () => {
   chime = !chime;
   saveSetting('chime', chime ? 'on' : 'off');
@@ -451,11 +521,16 @@ byId('options').addEventListener('click', () => {
   byId('options-card').showModal();
 });
 byId('scheme').value = scheme;
-byId('scheme').addEventListener('change', event => {
-  scheme = event.target.value;
+function chooseScheme(value) {
+  scheme = value;
+  byId('scheme').value = value;
   saveSetting('scheme', scheme);
   paintTheme();
-});
+}
+byId('scheme').addEventListener('change', event => chooseScheme(event.target.value));
+for (const button of document.querySelectorAll('[data-accent]')) {
+  button.addEventListener('click', () => chooseScheme(button.dataset.accent));
+}
 for (const area of areas) {
   const option = document.createElement('option');
   option.value = area;
@@ -503,17 +578,24 @@ menu.addEventListener('keydown', event => {
 });
 for (const [source, target] of Object.entries({
   'menu-routines': 'quick-stretch', 'menu-activity': 'quick-cardio', 'menu-weight': 'quick-weight',
-  'menu-steps': 'open-steps', 'menu-settings': 'options', 'menu-about': 'options', 'home-progress': 'nav-progress',
+  'menu-steps': 'open-steps', 'menu-settings': 'options', 'home-progress': 'nav-progress',
 })) {
   byId(source).onclick = () => {
     closeMenuForNavigation();
     byId(target).click();
-    if (source === 'menu-about') byId('about-move').focus();
   };
 }
 for (const id of ['nav-home', 'browse-library', 'nav-history', 'nav-progress', 'options']) {
   byId(id).addEventListener('click', closeMenuForNavigation, true);
 }
+byId('menu-about').onclick = () => {
+  closeMenuForNavigation();
+  show('about', 'about-move');
+};
+byId('about-back').onclick = () => {
+  if (browserHistory?.state?.moveDepth > 0) goBack();
+  else homeView();
+};
 byId('home-library').onclick = () => fitness?.openLibrary?.();
 byId('stretch-library').addEventListener('click', () => fitness?.openLibrary?.());
 byId('hold-duration').addEventListener('change', renderHold);
@@ -594,7 +676,8 @@ function openStretch() {
   show('stretch', 'stretch-presets-title', 'home');
 }
 document.querySelectorAll('[data-stretch]').forEach(button => button.addEventListener('click', openStretch));
-function startRoutine(routine, anotherRound = false) {
+function startRoutine(routine, anotherRound = false, restored) {
+  if (!anotherRound && presetDraft) { byId('resume-preset').onclick(); return; }
   if (!anotherRound) presetRun = { routine, id: crypto.randomUUID(), rounds: [], skipped: 0, seconds: 0 };
   selected = routine;
   unlockAudio();
@@ -606,7 +689,15 @@ function startRoutine(routine, anotherRound = false) {
   });
   session = { routine: selected, timer: createTimer(selected.steps), elapsed, total, shown: -1, skipped: 0, skippedByStep: new Map() };
   byId('session-name').textContent = routineName(selected);
-  session.timer.resume();
+  if (restored) {
+    session.timer.restartAt(restored.index, restored.seconds);
+    session.skipped = restored.skipped;
+    session.skippedByStep = new Map(restored.skippedByStep);
+    savePresetDraft({ run: presetRun, position: restored });
+  } else {
+    savePresetDraft({ run: presetRun });
+    session.timer.resume();
+  }
   render();
   show('session', 'step-title', 'home', () => openPreview(routine));
   keepAwake();
@@ -676,6 +767,8 @@ fitness = initFitness({ show, unlockAudio, playChime, renderPresets, startPreset
     paintSound();
   },
 });
+if (presetDraft && fitness.hasEntry?.(presetDraft.run.id)) savePresetDraft(null);
+byId('preset-recovery').hidden = !presetDraft;
 byId('language').value = languagePreference();
 byId('apply-language').onclick = () => {
   if (session || presetReview || holdRunning || byId('stretch-card').open || !fitness.canReload()) {

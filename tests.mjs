@@ -1,3 +1,4 @@
+import { calendarPeriod } from './progress-charts.js';
 import { illustration, illustrationPaths, paintIllustration } from './illustrations.js';
 import { rotateSuggestion } from './suggestions.js';
 import assert from 'node:assert/strict';
@@ -173,7 +174,7 @@ test('worker caches the local app shell and serves a GitHub Pages project path o
   listeners.install({ waitUntil(promise) { task = promise; } });
   await assert.rejects(task, /Release file does not match:.*fitness-data\.js/);
   assert.equal(deleted.length, 1);
-  assert.ok(deleted[0].startsWith('stretch-app:' + scope + ':v17.1:'));
+  assert.ok(deleted[0].startsWith('stretch-app:' + scope + ':v17.3:'));
   deleted.length = 0;
   staleDataModule = false;
   listeners.install({ waitUntil(promise) { task = promise; } });
@@ -327,7 +328,7 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
     illustration, illustrationPaths, paintIllustration, rotateSuggestion,
     t, locale, movementName, movementCue, tagsLabel, movements, readBackup, mergeBackup, activityTypes, activityLabels, presetTypes, localDay, localTime, activeWeight, saveWeight, addActivity, makeRoutineShare, importRoutineShare,
     createTimer: steps => createTimer(steps, () => time), exercisePoses, drawPose() {}, holdSteps, sideCue, swapGroups, routines, buildRoutine,
-    measurementPoints, timedActivityByDay, drawProgressChart(canvas, points, options) { plotted.push({ points, options }); },
+    calendarPeriod, measurementPoints, timedActivityByDay, drawProgressChart(canvas, points, options) { plotted.push({ points, options }); },
     document: { getElementById: get, createElement: makeNode, querySelectorAll: () => [], addEventListener() {} },
     Date: TestDate, window: { addEventListener() {}, confirm: () => confirmDelete },
     setInterval(callback) { tick = callback; }, crypto: { randomUUID: () => String(++id) },
@@ -450,7 +451,11 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   assert.equal(get('today-goal-meter').max, 45);
   get('disable-goal').onclick();
   assert.equal(get('today-goal-meter').hidden, true);
-  assert.ok(plotted.some(chart => chart.options.trend && chart.points[0].value === 76.2));
+  get('progress-filter').value = 'bodyweight';
+  get('progress-filter').onchange();
+  assert.ok(plotted.some(chart => chart.options.trend && chart.points[0].value === 76.3));
+  get('progress-filter').value = '';
+  get('progress-filter').onchange();
   assert.ok(plotted.some(chart => chart.options.daily && Math.abs(chart.points[0].value - (16 + 10 / 60)) < 0.001));
   get('exercise-list').children.find(row => /^Knee push-up/.test(row.children.map(child => child.textContent ?? '').join(' ').trim())).events.click();
   assert.match(get('exercise-last').textContent, /2 sets × 10 reps/);
@@ -523,6 +528,8 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   assert.equal(get('fitness-progress').hidden, false);
   get('progress-filter').value = 'cycling';
   get('progress-filter').onchange();
+  get('progress-metric').value = 'Distance per ride';
+  get('progress-metric').onchange();
   assert.ok(get('history-progress').children.some(chart => chart.children[0]?.textContent === 'Distance per ride (km)'));
   get('quick-cardio').onclick();
   assert.equal(get('fitness-cardio').hidden, false);
@@ -808,6 +815,80 @@ test('fitness controls handle activity, steps, preset undo, a mixed routine, and
   get('undo-preset').onclick();
   assert.ok(!updated().entries.some(entry => entry.id === 'multi-round-preset'));
 
+  // QA-001, QA-002, QA-005 and QA-019. Recreate the controller after the first set.
+  get('home-create').onclick();
+  get('custom-name').value = 'Recovery sample';
+  get('custom-movement').value = 'row';
+  get('custom-add').onclick();
+  get('routine-form').onsubmit(event);
+  const recoveryTemplate = updated().routines.find(item => item.name === 'Recovery sample');
+  get('my-routines').children.find(row => row.children[0].children[0].textContent === recoveryTemplate.name).children[0].events.click();
+  get('saved-routine-start').onclick();
+  get('exercise-reps').value = '11';
+  get('exercise-weight').value = '7.5';
+  get('exercise-side').value = 'Left';
+  get('exercise-complete-set').onclick();
+  assert.deepEqual(JSON.parse(storage.get('move-workout-draft-v1')).sets, [{ reps: 11, side: 'Left', kg: 7.5 }]);
+  assert.ok(!updated().entries.some(entry => entry.movement === 'row'));
+  get('exercise-card').open = false;
+  initFitness({ show() {}, unlockAudio() {}, playChime() {} });
+  assert.equal(get('workout-recovery').hidden, false);
+  get('recover-workout').onclick();
+  assert.equal(get('exercise-completed-sets').children.length, 1);
+  let prevent = false;
+  get('exercise-form').events.keydown({ key: 'Enter', target: { matches: () => true }, preventDefault() { prevent = true; } });
+  assert.equal(prevent, true);
+  get('exercise-reps').value = '9';
+  get('exercise-side').value = 'Right';
+  get('exercise-reps').events.input();
+  get('exercise-form').onsubmit(event);
+  assert.equal(get('exercise-pending-actions').hidden, false);
+  get('exercise-record-pending').onclick();
+  get('routine-finish').onclick();
+  get('routine-finish').onclick();
+  const recoveredWorkout = updated().workouts.find(workout => workout.name === recoveryTemplate.name);
+  assert.ok(recoveredWorkout);
+  assert.equal(updated().workouts.filter(workout => workout.id === recoveredWorkout.id).length, 1);
+  const recoveredEntry = updated().entries.find(entry => entry.id === recoveredWorkout.items[0]);
+  assert.deepEqual(recoveredEntry.setResults.map(set => [set.side, set.reps]), [['Left', 11], ['Right', 9]]);
+  assert.equal(storage.get('move-workout-draft-v1'), 'null');
+
+  // QA-004. Edit the existing record and preserve its ID and routine.
+  get('nav-history').onclick();
+  const group = get('workout-history').children.find(row => row.children[0].textContent.startsWith(recoveryTemplate.name));
+  group.children[1].children[0].children.at(-1).children[0].events.click();
+  const reps = get('history-edit-sets').children[0].children[1].children[0];
+  reps.value = '10';
+  reps.events.input();
+  get('history-edit-form').onsubmit(event);
+  assert.equal(updated().entries.find(entry => entry.id === recoveredEntry.id).setResults[0].reps, 10);
+  assert.deepEqual(updated().routines.find(item => item.id === recoveryTemplate.id), recoveryTemplate);
+
+  // QA-007, QA-009 and QA-018. Clearing exercises preserves the original editing identity.
+  get('my-routines').children.find(row => row.children[0].children[0].textContent === recoveryTemplate.name).children[0].events.click();
+  get('saved-routine-edit').onclick();
+  get('custom-clear').onclick();
+  assert.equal(JSON.parse(storage.get('move-routine-editor-v1')).editId, recoveryTemplate.id);
+  get('custom-movement').value = 'squat';
+  get('custom-add').onclick();
+  get('routine-form').onsubmit(event);
+  assert.deepEqual(updated().routines.find(item => item.id === recoveryTemplate.id).items, ['squat']);
+  assert.equal(updated().routines.filter(item => item.name === recoveryTemplate.name).length, 1);
+  get('routine-duration').value = '5';
+  get('routine-duration').onchange();
+  assert.ok(visiblePresets.some(preset => preset.minutes === 5));
+
+  // QA-008 and QA-017. Synonyms match the existing entry and zero matches are explicit.
+  resumed.openLibrary();
+  get('exercise-clear').onclick();
+  get('exercise-search').value = 'press-up';
+  get('exercise-search').oninput();
+  assert.ok(get('exercise-list').children.some(row => row.children.some(child => child.textContent === 'Push-up')));
+  get('exercise-search').value = 'no-movement-matches-this';
+  get('exercise-search').oninput();
+  assert.equal(get('exercise-empty').hidden, false);
+
+
 });
  
 test('progress charts keep irregular measurement dates and group timed activity by local day', () => {
@@ -924,7 +1005,7 @@ test('theme, color scheme and chime controls restore and save their preferences'
   assert.equal(root.dataset.theme, 'dark');
   assert.equal(byId('theme').attributes['aria-pressed'], 'true');
   assert.equal(byId('sound').textContent, 'Chime on');
-  byId('theme').handlers.click();
+  byId('theme-light').handlers.click();
   byId('sound').handlers.click();
   assert.equal(root.dataset.theme, 'light');
   assert.equal(meta.content, '#F9F9F5');
@@ -938,7 +1019,7 @@ test('theme, color scheme and chime controls restore and save their preferences'
     assert.equal(storage.get('stretch-scheme'), scheme);
     byId('theme').handlers.click();
     assert.equal(root.dataset.theme, 'dark');
-    byId('theme').handlers.click();
+    byId('theme-light').handlers.click();
     assert.equal(root.dataset.theme, 'light');
   }
   byId('scheme').handlers.change({ target: { value: 'plum' } });
@@ -1237,6 +1318,10 @@ test('real ES module graph initializes Move and all main navigation routes', asy
     assert.equal(get('options-card').open, true);
     assert.equal(get('profile-name').value, 'Sample');
     get('options-card').close();
+    screen('menu-about', 'about');
+    assert.equal(get('options-card').open, false);
+    get('about-back').click();
+    assert.equal(get('home').hidden, false);
     registration.waiting = { postMessage: message => updateMessages.push(message.type) };
     await get('check-update').onclick();
     assert.equal(get('update-banner').hidden, false);
@@ -1321,4 +1406,14 @@ test('suggested routines rotate without repeating, persist by local day and surv
   assert.notEqual(rotateSuggestion(third, ids, '2027-01-01', random).current, third.current);
   assert.equal(rotateSuggestion(second, ['d'], second.day, random).current, 'd');
   assert.equal(rotateSuggestion(second, [], second.day, random), null);
+});
+
+test('QA-016 calendar periods use local Monday and month boundaries', () => {
+  const anchor = new Date(2026, 11, 31, 19);
+  const week = calendarPeriod(anchor, 'week');
+  assert.equal(localDay(week.start), '2026-12-28');
+  assert.equal(localDay(week.end), '2027-01-04');
+  const month = calendarPeriod(anchor, 'month', -1);
+  assert.equal(localDay(month.start), '2026-11-01');
+  assert.equal(localDay(month.end), '2026-12-01');
 });
